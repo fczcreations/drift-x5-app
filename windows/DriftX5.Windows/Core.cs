@@ -338,26 +338,14 @@ public static class AmbaSession
                 await client.ConnectAsync(host, Port, cts.Token);
             var stream = client.GetStream();
 
-            const string open = "{\"msg_id\":257,\"token\":0}";
+            const string open = "{\"token\":0,\"msg_id\":257}";
             await stream.WriteAsync(Encoding.UTF8.GetBytes(open));
             var r1 = await ReadFor(stream, 1500, b => TokenRe.IsMatch(b));
             log($"7878 · {open}", r1, true);
             var m = TokenRe.Match(r1);
-            var token = m.Success ? (m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value) : "0";
 
-            foreach (var param in new[] { "\"none_force\"", null })
-            {
-                var cmd = param != null
-                    ? $"{{\"msg_id\":259,\"token\":{token},\"param\":{param}}}"
-                    : $"{{\"msg_id\":259,\"token\":{token}}}";
-                await stream.WriteAsync(Encoding.UTF8.GetBytes(cmd));
-                var r = await ReadFor(stream, 1500, b => RvalOf(b, 259) != null);
-                var rval = RvalOf(r, 259);
-                log($"7878 · {cmd}", r.Length == 0 ? "(pas de réponse)" : r, rval is null or 0);
-                if (rval == 0) return true;
-                if (rval == null) return false;
-            }
-            return false;
+            // Drift Life n'envoie rien d'autre : la session ouverte suffit pour que le port 8001 diffuse.
+            return m.Success;
         }
         catch (Exception e)
         {

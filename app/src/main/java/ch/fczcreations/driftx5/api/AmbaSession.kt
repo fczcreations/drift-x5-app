@@ -12,8 +12,9 @@ import java.net.SocketTimeoutException
  * demande le démarrage du viseur, puis lit l'image en H.264 brut sur le port 8001.
  * Sans ce démarrage, le port 8001 ne diffuse rien tant qu'on n'enregistre pas.
  *
- *   → {"msg_id":257,"token":0}                       ouvrir la session (réponse : param = jeton)
- *   → {"msg_id":259,"token":J,"param":"none_force"}  démarrer le viseur
+ *   → {"token":0,"msg_id":257}   ouvrir la session ; réponse {"rval":0,"msg_id":257,"param":3}
+ *
+ * C'est tout ce que fait Drift Life avant de lire le port 8001 (capture du 3.12.2026).
  */
 object AmbaSession {
 
@@ -30,28 +31,15 @@ object AmbaSession {
                 val out = s.getOutputStream()
                 val input = s.getInputStream()
 
-                val open = "{\"msg_id\":257,\"token\":0}"
+                val open = "{\"token\":0,\"msg_id\":257}"
                 out.write(open.toByteArray()); out.flush()
                 val r1 = readFor(input, 1500) { tokenRe.containsMatchIn(it) }
                 log("7878 · $open", r1, true)
                 val m = tokenRe.find(r1)
-                val token = m?.groupValues?.drop(1)?.firstOrNull { it.isNotEmpty() } ?: "0"
 
-                var ok = false
-                for (param in listOf("\"none_force\"", null)) {
-                    val cmd = if (param != null) {
-                        "{\"msg_id\":259,\"token\":$token,\"param\":$param}"
-                    } else {
-                        "{\"msg_id\":259,\"token\":$token}"
-                    }
-                    out.write(cmd.toByteArray()); out.flush()
-                    val r = readFor(input, 1500) { body -> rvalOf(body, 259) != null }
-                    val rval = rvalOf(r, 259)
-                    ok = rval == 0
-                    log("7878 · $cmd", r.ifBlank { "(pas de réponse)" }, ok || rval == null)
-                    if (ok || rval == null) break
-                }
-                ok
+                // Drift Life n'envoie rien d'autre : la session ouverte suffit pour que le
+                // port 8001 diffuse l'image (vérifié sur une capture de l'app officielle).
+                m != null
             }
         } catch (e: Exception) {
             log("7878 · connexion", "${e.javaClass.simpleName}: ${e.message}", false)
