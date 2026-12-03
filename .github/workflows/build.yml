@@ -58,3 +58,37 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "${{ github.event.release.tag_name }}" out/*.apk --clobber -R "$GITHUB_REPOSITORY"
+
+  windows:
+    runs-on: windows-latest
+    env:
+      RELEASE_TAG: ${{ github.event.release.tag_name }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Compilation Windows
+        shell: pwsh
+        run: |
+          $tag = "$env:RELEASE_TAG"
+          $version = if ($tag -match '^v?(\d+\.\d+\.\d+)') { $Matches[1] } else { "0.0.$env:GITHUB_RUN_NUMBER" }
+          dotnet publish windows/DriftX5.Windows/DriftX5.Windows.csproj -c Release -r win-x64 --self-contained true -p:Version=$version -o publish/DriftX5
+          $name = if ($tag) { $tag.TrimStart('v') } else { "dev-$env:GITHUB_RUN_NUMBER" }
+          New-Item -ItemType Directory -Force out | Out-Null
+          Compress-Archive -Path publish/DriftX5 -DestinationPath "out/DriftX5-Windows-$name.zip"
+          Get-ChildItem out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DriftX5-windows
+          path: out/*.zip
+
+      - name: Joindre le zip à la release
+        if: github.event_name == 'release'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$env:RELEASE_TAG" (Get-ChildItem out/*.zip).FullName --clobber -R "$env:GITHUB_REPOSITORY"

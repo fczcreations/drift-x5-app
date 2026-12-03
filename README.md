@@ -1,6 +1,6 @@
-# Drift X5 · app Android maison
+# Drift X5 · app Android et Windows maison
 
-App Android libre pour piloter une caméra **Drift X5** (et X5 Mini), sans compte ni serveur tiers.
+App Android et Windows libre pour piloter une caméra **Drift X5** (et X5 Mini), sans compte ni serveur tiers.
 Elle utilise l'[API publique de Drift](https://driftinnovation.com/blogs/support/apis-guideline-of-drift-devices) :
 tout se passe entre le téléphone et la caméra, sur le réseau local.
 
@@ -23,6 +23,12 @@ tout se passe entre le téléphone et la caméra, sur le réseau local.
 
 ## Installer
 
+**Windows** : télécharge `DriftX5-Windows-x.y.z.zip` dans **Releases**, décompresse-le où tu veux, puis lance
+`DriftX5\DriftX5.exe`. Rien à installer (le moteur vidéo VLC est inclus). Windows 10 ou 11, 64 bits.
+Au premier lancement, SmartScreen peut afficher « Windows a protégé votre ordinateur » : clique sur
+« Informations complémentaires » puis « Exécuter quand même ».
+
+**Android** :
 Télécharge l'APK dans **Releases** (ou dans l'onglet **Actions** → dernière compilation → `DriftX5-apk`),
 puis ouvre-le sur le téléphone (autoriser l'installation depuis cette source). Android 8.0 minimum.
 

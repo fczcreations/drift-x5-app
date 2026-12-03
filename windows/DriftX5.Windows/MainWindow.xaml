@@ -1,0 +1,289 @@
+<Window x:Class="DriftX5.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vlc="clr-namespace:LibVLCSharp.WPF;assembly=LibVLCSharp.WPF"
+        Title="Drift X5" Height="820" Width="1280" MinWidth="900" MinHeight="600"
+        FontSize="14" Closing="Window_Closing">
+    <DockPanel>
+        <!-- Barre du haut -->
+        <Border DockPanel.Dock="Top" Background="#1E2A38" Padding="14,8">
+            <DockPanel>
+                <Button x:Name="DisconnectButton" DockPanel.Dock="Right" Content="Changer de caméra"
+                        Click="Disconnect_Click" Visibility="Collapsed" VerticalAlignment="Center" Margin="0" />
+                <StackPanel>
+                    <TextBlock Text="Drift X5" FontSize="20" FontWeight="SemiBold" Foreground="White" />
+                    <TextBlock x:Name="ConnectionText" Foreground="#9FC8FF" Text="Non connectée" />
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <!-- Messages -->
+        <Border DockPanel.Dock="Bottom" Background="#EEF1F5" Padding="12,6">
+            <TextBlock x:Name="MessageText" TextTrimming="CharacterEllipsis" />
+        </Border>
+
+        <Grid>
+            <!-- ===================== CONNEXION ===================== -->
+            <ScrollViewer x:Name="ConnectPanel" VerticalScrollBarVisibility="Auto">
+                <StackPanel Margin="24" MaxWidth="900" HorizontalAlignment="Left">
+                    <GroupBox Header="Trouver la caméra">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Hint}"
+                                       Text="Allume le Wi-Fi de la X5, puis connecte le PC à son réseau (ou au même réseau qu'elle). Si Windows demande l'autorisation du pare-feu, accepte : elle sert à recevoir l'annonce de la caméra." />
+                            <StackPanel Orientation="Horizontal">
+                                <Button x:Name="SearchButton" Content="Rechercher" Click="Search_Click" />
+                                <TextBlock x:Name="SearchStatus" VerticalAlignment="Center" Margin="8,0" />
+                            </StackPanel>
+                            <ListBox x:Name="FoundList" MinHeight="60" MouseDoubleClick="FoundList_DoubleClick" />
+                            <Button Content="Se connecter à la caméra sélectionnée" Click="ConnectSelected_Click" HorizontalAlignment="Left" />
+                        </StackPanel>
+                    </GroupBox>
+
+                    <GroupBox Header="Adresse manuelle">
+                        <StackPanel>
+                            <StackPanel Orientation="Horizontal">
+                                <TextBox x:Name="ManualIp" Width="220" VerticalAlignment="Center" />
+                                <Button Content="Se connecter" Click="ConnectManual_Click" Margin="8,4,0,4" />
+                            </StackPanel>
+                            <TextBlock Style="{StaticResource Hint}"
+                                       Text="Sur le Wi-Fi de la caméra, l'adresse habituelle est 192.168.42.1. Sur ton propre réseau, le dernier chiffre de l'adresse s'affiche à l'arrière de la caméra." />
+                        </StackPanel>
+                    </GroupBox>
+
+                    <GroupBox Header="Mode 1 · Wi-Fi de la caméra">
+                        <TextBlock TextWrapping="Wrap"
+                                   Text="1. Active le Wi-Fi sur la X5.&#10;2. Connecte le PC au réseau « X5-xxxxx-5G » (mot de passe par défaut : 1234567890). Le PC doit avoir le Wi-Fi 5 GHz.&#10;3. Reviens ici et clique sur Rechercher." />
+                    </GroupBox>
+
+                    <GroupBox Header="Mode 2 · La caméra rejoint ton Wi-Fi">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Hint}"
+                                       Text="La caméra se connecte à ta box ou à un partage de connexion. Vidéo en RTSP, détection automatique." />
+                            <Grid Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="170" />
+                                    <ColumnDefinition Width="320" />
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition />
+                                </Grid.RowDefinitions>
+                                <TextBlock Text="Nom du Wi-Fi (SSID)" VerticalAlignment="Center" />
+                                <TextBox x:Name="SsidBox" Grid.Column="1" TextChanged="Conf_Changed" />
+                                <TextBlock Grid.Row="1" Text="Mot de passe" VerticalAlignment="Center" />
+                                <PasswordBox x:Name="PasswordBox" Grid.Row="1" Grid.Column="1" Margin="0,2,0,6" Padding="4,3" PasswordChanged="Conf_Changed" />
+                                <TextBlock Grid.Row="2" Text="IP fixe (optionnel)" VerticalAlignment="Center" />
+                                <TextBox x:Name="StaticIpBox" Grid.Row="2" Grid.Column="1" TextChanged="Conf_Changed" />
+                                <TextBlock Grid.Row="3" Text="Routeur (optionnel)" VerticalAlignment="Center" />
+                                <TextBox x:Name="RouterBox" Grid.Row="3" Grid.Column="1" TextChanged="Conf_Changed" />
+                            </Grid>
+                            <StackPanel Orientation="Horizontal">
+                                <Button Content="Afficher le QR code" Click="ShowQr_Click" />
+                                <Button Content="Enregistrer fmcam.conf…" Click="SaveConf_Click" />
+                            </StackPanel>
+                            <Image x:Name="QrImage" Width="260" Height="260" HorizontalAlignment="Left" Visibility="Collapsed" Margin="0,6" />
+                            <TextBlock x:Name="QrHint" Style="{StaticResource Hint}" Visibility="Collapsed"
+                                       Text="Caméra en veille : présente-lui ce QR code, elle rejoindra ton Wi-Fi." />
+                            <TextBlock Style="{StaticResource Hint}"
+                                       Text="Alternative : enregistre fmcam.conf à la racine de la carte SD. Supprime-le (ou appuie sur le bouton Wi-Fi) pour revenir au mode normal." />
+                            <TextBox x:Name="ConfText" IsReadOnly="True" FontFamily="Consolas" FontSize="12" Height="140"
+                                     VerticalScrollBarVisibility="Auto" />
+                        </StackPanel>
+                    </GroupBox>
+
+                    <GroupBox Header="Confidentialité">
+                        <TextBlock TextWrapping="Wrap"
+                                   Text="Cette app ne parle qu'à ta caméra, sur ton réseau local. Aucun compte, aucun serveur, aucune statistique." />
+                    </GroupBox>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- ===================== ONGLETS ===================== -->
+            <TabControl x:Name="Tabs" Visibility="Collapsed" SelectionChanged="Tabs_SelectionChanged">
+
+                <!-- LIVE -->
+                <TabItem x:Name="LiveTab" Header="  Live  ">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="340" />
+                        </Grid.ColumnDefinitions>
+                        <Grid Background="Black">
+                            <vlc:VideoView x:Name="LiveView">
+                                <Grid>
+                                    <TextBlock x:Name="RecBadge" Text="● REC" Foreground="White" Background="#99000000"
+                                               Padding="8,4" FontWeight="Bold" FontSize="18" Margin="12"
+                                               HorizontalAlignment="Left" VerticalAlignment="Top" Visibility="Collapsed" />
+                                    <TextBlock x:Name="PlayerState" Foreground="White" Background="#99000000" Padding="10"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Grid>
+                            </vlc:VideoView>
+                        </Grid>
+                        <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto">
+                            <StackPanel Margin="14">
+                                <TextBlock x:Name="StatusText" TextWrapping="Wrap" Text="En attente de la caméra…" />
+
+                                <TextBlock Style="{StaticResource Label}" Text="Source de l'aperçu" />
+                                <RadioButton x:Name="SrcRtsp" Content="RTSP (TCP)" GroupName="src" IsChecked="True" Click="Source_Click" />
+                                <RadioButton x:Name="SrcRaw" Content="H.264 brut (secours)" GroupName="src" Click="Source_Click" />
+                                <Button Content="Relancer l'aperçu" Click="Reload_Click" HorizontalAlignment="Left" />
+
+                                <TextBlock Style="{StaticResource Label}" Text="Mode" />
+                                <StackPanel Orientation="Horizontal">
+                                    <RadioButton x:Name="ModeVideo" Content="Vidéo" GroupName="mode" IsChecked="True" Click="Mode_Click" />
+                                    <RadioButton x:Name="ModePhoto" Content="Photo" GroupName="mode" Click="Mode_Click" />
+                                </StackPanel>
+
+                                <Button x:Name="RecordButton" Content="●  Enregistrer" Click="Record_Click" Height="46"
+                                        FontWeight="SemiBold" Margin="0,10,0,4" />
+                                <Button Content="Photo" Click="Photo_Click" Height="46" Margin="0,4" />
+
+                                <CheckBox x:Name="LaserCheck" Content="Laser de visée (point rouge)" Click="Laser_Click" Margin="0,10,0,4" />
+
+                                <TextBlock x:Name="ZoomLabel" Style="{StaticResource Label}" Text="Zoom numérique : 0" />
+                                <Slider x:Name="ZoomSlider" Minimum="0" Maximum="10" TickFrequency="1" IsSnapToTickEnabled="True"
+                                        TickPlacement="BottomRight" ValueChanged="Zoom_ValueChanged" />
+
+                                <Expander Header="Enregistrement avec nom de fichier" Margin="0,12,0,0">
+                                    <StackPanel Margin="0,6">
+                                        <TextBlock Text="Nom" />
+                                        <TextBox x:Name="RecName" Text="T001" />
+                                        <TextBlock Text="ID" />
+                                        <TextBox x:Name="RecId" Text="L0000001" />
+                                        <TextBlock Style="{StaticResource Hint}" Text="Lettres et chiffres uniquement. Fichier : NOM_ID." />
+                                        <StackPanel Orientation="Horizontal">
+                                            <Button Content="Démarrer" Click="RecordNamed_Click" />
+                                            <Button Content="Infos dernier fichier" Click="MediaInfo_Click" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Expander>
+                            </StackPanel>
+                        </ScrollViewer>
+                    </Grid>
+                </TabItem>
+
+                <!-- REGLAGES -->
+                <TabItem Header="  Réglages  ">
+                    <DockPanel>
+                        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="14,10,14,0">
+                            <Button Content="Relire la caméra" Click="ReadSettings_Click" />
+                            <Button Content="Mettre à l'heure" Click="SyncClock_Click" />
+                            <TextBlock Style="{StaticResource Hint}" VerticalAlignment="Center"
+                                       Text="Chaque choix est envoyé immédiatement à la caméra." />
+                        </StackPanel>
+                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                            <StackPanel x:Name="SettingsPanel" Margin="14" MaxWidth="900" HorizontalAlignment="Left" />
+                        </ScrollViewer>
+                    </DockPanel>
+                </TabItem>
+
+                <!-- GALERIE -->
+                <TabItem x:Name="GalleryTab" Header="  Galerie  ">
+                    <DockPanel>
+                        <WrapPanel DockPanel.Dock="Top" Margin="10,6">
+                            <Button Content="Actualiser" Click="LoadMedia_Click" />
+                            <Button Content="Télécharger la sélection" Click="DownloadSelected_Click" />
+                            <Button Content="Supprimer la sélection" Click="DeleteSelected_Click" />
+                            <Button Content="Dossier de destination…" Click="ChooseFolder_Click" />
+                            <TextBlock x:Name="GalleryInfo" VerticalAlignment="Center" Margin="6,0" />
+                        </WrapPanel>
+                        <Expander DockPanel.Dock="Bottom" Header="Détail technique (réponses de la caméra)" Margin="10,4">
+                            <TextBox x:Name="MediaRawText" IsReadOnly="True" Height="160" FontFamily="Consolas" FontSize="12"
+                                     VerticalScrollBarVisibility="Auto" TextWrapping="Wrap" />
+                        </Expander>
+                        <ListBox x:Name="MediaList" SelectionMode="Extended" MouseDoubleClick="MediaList_DoubleClick"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled" Margin="10,0">
+                            <ListBox.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <WrapPanel />
+                                </ItemsPanelTemplate>
+                            </ListBox.ItemsPanel>
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel Width="180" Margin="4">
+                                        <Grid Height="112" Background="#DDE2E8">
+                                            <TextBlock Text="{Binding Icon}" FontSize="30" Foreground="#7A8494"
+                                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                            <Image Source="{Binding Thumb}" Stretch="UniformToFill" />
+                                        </Grid>
+                                        <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" Margin="0,3,0,0" />
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </DockPanel>
+                </TabItem>
+
+                <!-- DIFFUSION -->
+                <TabItem Header="  Diffusion  ">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <StackPanel Margin="14" MaxWidth="820" HorizontalAlignment="Left">
+                            <GroupBox Header="Diffusion en direct (RTMP)">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource Hint}"
+                                               Text="La caméra envoie elle-même la vidéo vers ton serveur (YouTube, Twitch, serveur perso…). Elle doit être sur un réseau qui a accès à ce serveur." />
+                                    <TextBlock Text="Adresse RTMP (rtmp://serveur/app/clé)" Margin="0,6,0,0" />
+                                    <TextBox x:Name="RtmpUrl" />
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="Résolution" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                        <ComboBox x:Name="RtmpRes" Width="120" Margin="0,0,16,0" />
+                                        <TextBlock Text="Débit" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                        <ComboBox x:Name="RtmpBitrate" Width="140" />
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                                        <Button Content="Démarrer" Click="StartRtmp_Click" />
+                                        <Button Content="Arrêter" Click="StopRtmp_Click" />
+                                        <TextBlock x:Name="RtmpState" VerticalAlignment="Center" Text="Pas de diffusion lancée depuis l'app" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </GroupBox>
+
+                            <GroupBox Header="Haut-parleur de la caméra">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource Hint}" Text="Format obligatoire : AAC stéréo, 16 kHz." />
+                                    <TextBlock Style="{StaticResource Label}" Text="Fichier sur la carte SD" />
+                                    <TextBox x:Name="AudioSdFile" Text="audio_16K.aac" />
+                                    <StackPanel Orientation="Horizontal">
+                                        <Button Content="Lire" Click="PlaySd_Click" />
+                                        <Button Content="Stop" Click="StopSd_Click" />
+                                    </StackPanel>
+                                    <TextBlock Style="{StaticResource Label}" Text="Fichier sur un serveur (http/https)" />
+                                    <TextBox x:Name="AudioUrl" />
+                                    <TextBlock Text="Taille en octets (vide = détection auto)" />
+                                    <TextBox x:Name="AudioSize" Width="200" HorizontalAlignment="Left" />
+                                    <Button Content="Lire" Click="PlayRemote_Click" HorizontalAlignment="Left" />
+                                    <TextBlock Style="{StaticResource Label}" Text="Flux RTSP audio" />
+                                    <TextBox x:Name="AudioRtsp" />
+                                    <StackPanel Orientation="Horizontal">
+                                        <Button Content="Lire" Click="PlayRtspAudio_Click" />
+                                        <Button Content="Stop" Click="StopRtspAudio_Click" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </GroupBox>
+                        </StackPanel>
+                    </ScrollViewer>
+                </TabItem>
+
+                <!-- CONSOLE -->
+                <TabItem Header="  Console  ">
+                    <DockPanel Margin="12">
+                        <DockPanel DockPanel.Dock="Top">
+                            <Button DockPanel.Dock="Right" Content="Envoyer" Click="ConsoleSend_Click" Margin="8,2,0,6" />
+                            <TextBox x:Name="ConsoleCommand" KeyDown="ConsoleCommand_KeyDown" FontFamily="Consolas" />
+                        </DockPanel>
+                        <WrapPanel DockPanel.Dock="Top">
+                            <Button Content="get_camera_status" Tag="get_camera_status" Click="Quick_Click" />
+                            <Button Content="get_camera_setting" Tag="get_camera_setting" Click="Quick_Click" />
+                            <Button Content="list_folders" Tag="list_folders=/tmp/SD0/DCIM" Click="Quick_Click" />
+                            <Button Content="list_files" Tag="list_files=/tmp/SD0/DCIM" Click="Quick_Click" />
+                            <Button Content="mediaInfo" Tag="mediaInfo" Click="Quick_Click" />
+                            <Button Content="Copier le journal" Click="CopyLog_Click" />
+                            <Button Content="Vider" Click="ClearLog_Click" />
+                        </WrapPanel>
+                        <TextBox x:Name="LogText" IsReadOnly="True" FontFamily="Consolas" FontSize="12"
+                                 VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" />
+                    </DockPanel>
+                </TabItem>
+            </TabControl>
+        </Grid>
+    </DockPanel>
+</Window>
