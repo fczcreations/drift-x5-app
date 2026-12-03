@@ -279,6 +279,17 @@
                             <Button Content="Copier le journal" Click="CopyLog_Click" />
                             <Button Content="Vider" Click="ClearLog_Click" />
                         </WrapPanel>
+                        <GroupBox DockPanel.Dock="Top" Header="Trouver la commande du laser" Margin="0,6,0,8">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource Hint}"
+                                           Text="Essaie une liste de noms possibles. Regarde la caméra : si le point rouge s'allume, c'est trouvé. Les noms inconnus sont simplement refusés par la caméra." />
+                                <StackPanel Orientation="Horizontal">
+                                    <Button Content="Lancer la recherche" Click="ProbeLaser_Click" />
+                                    <Button Content="Oublier la commande trouvée" Click="ForgetLaser_Click" />
+                                    <TextBlock x:Name="ProbeState" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </StackPanel>
+                        </GroupBox>
                         <TextBox x:Name="LogText" IsReadOnly="True" FontFamily="Consolas" FontSize="12"
                                  VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" />
                     </DockPanel>

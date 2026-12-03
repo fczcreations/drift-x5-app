@@ -16,6 +16,7 @@ import ch.fczcreations.driftx5.api.DriftApi
 import ch.fczcreations.driftx5.api.FoundCamera
 import ch.fczcreations.driftx5.api.MediaItem
 import ch.fczcreations.driftx5.api.Parsers
+import ch.fczcreations.driftx5.api.X5
 import ch.fczcreations.driftx5.util.PhoneStorage
 import ch.fczcreations.driftx5.util.WifiBinder
 import kotlinx.coroutines.Dispatchers
@@ -161,6 +162,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         prefs.edit().putString("last_ip", host).apply()
         online = false
         status = null
+        clockChecked = false
         media.clear()
         tab = Tab.LIVE
         startPolling()
@@ -187,8 +189,36 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     status = s
                     s.recording?.let { recording = it }
                     s.mode?.let { photoMode = it == 1 }
+                    syncFromStatus(s)
                 }
                 delay(if (r.ok) 3000 else 5000)
+            }
+        }
+    }
+
+    private var clockChecked = false
+
+    /** Réglages réels lus dans get_camera_status (plus fiable que les valeurs mémorisées). */
+    private fun syncFromStatus(s: CameraStatus) {
+        val v = s.values
+        v["res"]?.let { settings["video_res"] = it }
+        v["framerate"]?.let { settings["video_framerate"] = it }
+        v["bitrate"]?.let { settings["video_bitrate"] = it }
+        v["mic"]?.let { settings["mic_sensitivity"] = it }
+        listOf(
+            "stream_res", "stream_framerate", "stream_bitrate", "dzoom", "filter", "exposure", "led", "fov",
+            "thm", "stamp", "eis", "speaker_volume", "iso", "voice", "language", "cardv", "cardv_interval",
+            "video_timelapse", "video_timelapse_interval",
+        ).forEach { k -> v[k]?.let { settings[k] = it } }
+
+        // Heure de la caméra : corrigée automatiquement une fois par connexion si elle dérive.
+        if (!clockChecked) {
+            clockChecked = true
+            val camTime = s.cameraTime?.let {
+                runCatching { SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).parse(it)?.time }.getOrNull()
+            }
+            if (camTime != null && kotlin.math.abs(camTime - System.currentTimeMillis()) > 120_000) {
+                syncClock()
             }
         }
     }
@@ -247,6 +277,43 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     val laserKey: String?
         get() = pref("laser_key").ifBlank { null } ?: detect("laser", "light", "pointer")
+
+    /** Le laser n'est affiché que si on connaît une commande que la caméra accepte. */
+    var laserKnown by mutableStateOf(pref("laser_key").isNotBlank())
+        private set
+    var laserProbe by mutableStateOf<String?>(null)
+        private set
+
+    /**
+     * Essaie une liste de noms pour la commande du laser. Chaque nom refusé est ignoré ;
+     * les noms acceptés sont gardés, et le premier devient la commande du laser.
+     */
+    fun probeLaser() {
+        if (laserProbe != null) return
+        viewModelScope.launch {
+            val accepted = mutableListOf<String>()
+            for ((i, name) in X5.laserCandidates.withIndex()) {
+                laserProbe = "Essai ${i + 1}/${X5.laserCandidates.size} : $name=1"
+                val r = call("$name=1") ?: break
+                if (r.ok) accepted += name
+                delay(250)
+            }
+            laserProbe = null
+            if (accepted.isEmpty()) {
+                message = "Aucun nom accepté par la caméra : le laser n'est pas commandable par le Wi-Fi avec ces noms."
+            } else {
+                savePref("laser_key", accepted.first())
+                laserKnown = true
+                laserOn = true
+                message = "Acceptée(s) : ${accepted.joinToString()}. Le point rouge s'est-il allumé ?"
+            }
+        }
+    }
+
+    fun forgetLaser() {
+        savePref("laser_key", "")
+        laserKnown = false
+    }
 
     val speakerKey: String?
         get() = pref("speaker_key").ifBlank { null } ?: detect("speaker", "volume", "vol")

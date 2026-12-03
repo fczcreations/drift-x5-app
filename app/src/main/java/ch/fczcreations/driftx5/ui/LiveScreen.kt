@@ -135,7 +135,9 @@ fun LiveScreen(vm: AppViewModel, api: DriftApi) {
                 ) { Text("Photo") }
             }
 
-            SwitchRow("Laser de visée (point rouge)", vm.laserOn) { vm.setLaser(it) }
+            if (vm.laserKnown) {
+                SwitchRow("Laser de visée (point rouge)", vm.laserOn) { vm.setLaser(it) }
+            }
 
             ZoomControl(vm)
 
@@ -157,7 +159,7 @@ private fun StatusLine(vm: AppViewModel) {
     }
     val parts = buildList {
         s.battery?.let { add("Batterie $it %") }
-        s.sd?.let { add("Carte SD $it % libre") }
+        s.sd?.let { add("Carte SD : $it") }
         s.modeLabel?.let { add(it) }
         s.version?.let { add("v$it") }
     }

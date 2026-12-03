@@ -13,10 +13,21 @@ data class MediaItem(val folder: String, val name: String) {
 /** État renvoyé par get_camera_status. Le format exact n'est pas documenté : on garde aussi le texte brut. */
 data class CameraStatus(val raw: String, val values: Map<String, String>) {
     val battery: String? get() = values["battary"] ?: values["battery"] ?: values["bat"]
-    val sd: String? get() = values["sd"]
+    /** Espace libre, ex. « 27,9 Go libres sur 29,1 Go » (la X5 donne sd_free / sd_total en Ko). */
+    val sd: String?
+        get() {
+            val free = values["sd_free"]?.toDoubleOrNull()
+            val total = values["sd_total"]?.toDoubleOrNull()
+            if (free != null && total != null && total > 0) {
+                val gb = 1024.0 * 1024.0
+                return String.format(java.util.Locale.FRANCE, "%.1f Go libres sur %.1f Go", free / gb, total / gb)
+            }
+            return values["sd"]?.let { "$it % libre" }
+        }
     val recTime: Int? get() = values["rec_time"]?.toIntOrNull()
-    val mode: Int? get() = values["mode"]?.toIntOrNull()
-    val version: String? get() = values["ver"] ?: values["version"]
+    val mode: Int? get() = (values["capture_mode"] ?: values["mode"])?.toIntOrNull()
+    val version: String? get() = values["fw_ver"] ?: values["ver"] ?: values["version"]
+    val cameraTime: String? get() = values["time"]
     val recording: Boolean? get() = recTime?.let { it > 0 }
 
     val modeLabel: String?
@@ -44,6 +55,18 @@ data class FoundCamera(
 
 /** Valeurs documentées par Drift pour la X5 / X5 Mini. */
 object X5 {
+    /**
+     * Noms possibles pour la commande du laser de visée, absente de la doc Drift.
+     * La caméra répond « command not support! » aux noms qu'elle ne connaît pas : sans risque.
+     */
+    val laserCandidates = listOf(
+        "laser", "laser_light", "laserlight", "laser_led", "led_laser", "laser_on", "laser_switch",
+        "laser_enable", "laser_status", "laser_mode", "laser_pointer", "set_laser", "light", "light_up",
+        "lightup", "light_on", "light_switch", "light_mode", "red_light", "redlight", "red_led", "led_red",
+        "pointer", "aim", "aim_light", "positioning", "position_light", "locate", "locate_light",
+        "center_light", "cross_light", "flashlight", "flash_light", "torch", "lamp", "fill_light", "led2",
+    )
+
     val resolutions = listOf(
         "0" to "4K",
         "1" to "4K UHD",

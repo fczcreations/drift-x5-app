@@ -79,6 +79,17 @@ fun ConsoleScreen(vm: AppViewModel) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             quickCommands.forEach { c -> AssistChip(onClick = { send(c) }, label = { Text(c) }) }
         }
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Trouver la commande du laser", style = MaterialTheme.typography.titleSmall)
+                Hint("Essaie ${ch.fczcreations.driftx5.api.X5.laserCandidates.size} noms possibles. Regarde la caméra : si le point rouge s'allume, c'est trouvé.")
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Button(onClick = vm::probeLaser, enabled = vm.laserProbe == null) { Text("Lancer la recherche") }
+                    if (vm.laserKnown) TextButton(onClick = vm::forgetLaser) { Text("Oublier (${vm.laserKey})") }
+                }
+                vm.laserProbe?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            }
+        }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Hint("Journal des commandes (${vm.log.size})", )
             TextButton(onClick = {

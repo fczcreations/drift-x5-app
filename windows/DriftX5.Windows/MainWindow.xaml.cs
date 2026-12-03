@@ -98,6 +98,7 @@ public partial class MainWindow : Window
 
         MediaList.ItemsSource = _media;
         UpdateConf();
+        UpdateLaserUi();
 
         _pollTimer.Tick += async (_, _) => await Poll();
         _zoomTimer.Tick += (_, _) =>
@@ -204,6 +205,7 @@ public partial class MainWindow : Window
         _api.Logged += OnLogged;
         _prefs.Set("last_ip", ip);
         _online = false;
+        _clockChecked = false;
         _media.Clear();
         _mediaLoaded = false;
         ConnectPanel.Visibility = Visibility.Collapsed;
@@ -255,11 +257,13 @@ public partial class MainWindow : Window
             var v = Parsers.KeyValues(r.Body);
             var parts = new List<string>();
             string? Get(params string[] keys) => keys.Select(k => v.TryGetValue(k, out var x) ? x : null).FirstOrDefault(x => x != null);
-            var bat = Get("battary", "battery", "bat");
+            var bat = Get("battery", "battary", "bat");
             if (bat != null) parts.Add($"Batterie {bat} %");
-            var sd = Get("sd");
-            if (sd != null) parts.Add($"Carte SD {sd} % libre");
-            var mode = Get("mode");
+            if (double.TryParse(Get("sd_free"), NumberStyles.Any, CultureInfo.InvariantCulture, out var free) &&
+                double.TryParse(Get("sd_total"), NumberStyles.Any, CultureInfo.InvariantCulture, out var total) && total > 0)
+                parts.Add($"Carte SD : {free / 1048576:0.0} Go libres sur {total / 1048576:0.0} Go");
+            else if (Get("sd") is { } sd) parts.Add($"Carte SD {sd} % libre");
+            var mode = Get("capture_mode", "mode");
             if (mode != null)
             {
                 parts.Add(mode switch { "0" => "Vidéo", "1" => "Photo", "2" => "Timelapse", "3" => "Rafale", _ => $"mode {mode}" });
@@ -267,8 +271,9 @@ public partial class MainWindow : Window
                 ModePhoto.IsChecked = _photoMode;
                 ModeVideo.IsChecked = !_photoMode;
             }
-            var ver = Get("ver", "version");
-            if (ver != null) parts.Add($"v{ver}");
+            var ver = Get("fw_ver", "ver", "version");
+            if (ver != null) parts.Add($"firmware {ver}");
+            SyncFromStatus(v);
             StatusText.Text = parts.Count > 0 ? string.Join("  ·  ", parts) : r.Body.Trim();
             if (int.TryParse(Get("rec_time"), out var rec))
             {
@@ -280,6 +285,39 @@ public partial class MainWindow : Window
         finally
         {
             _polling = false;
+        }
+    }
+
+    bool _clockChecked;
+
+    /// <summary>Réglages réels lus dans get_camera_status, et heure corrigée si elle dérive.</summary>
+    void SyncFromStatus(Dictionary<string, string> v)
+    {
+        var changed = false;
+        void Put(string from, string to)
+        {
+            if (v.TryGetValue(from, out var x) && (!_settings.TryGetValue(to, out var old) || old != x)) { _settings[to] = x; changed = true; }
+        }
+        Put("res", "video_res");
+        Put("framerate", "video_framerate");
+        Put("bitrate", "video_bitrate");
+        Put("mic", "mic_sensitivity");
+        foreach (var k in new[] { "stream_res", "stream_framerate", "stream_bitrate", "dzoom", "filter", "exposure", "led", "fov",
+                     "thm", "stamp", "eis", "speaker_volume", "iso", "voice", "language", "cardv", "cardv_interval",
+                     "video_timelapse", "video_timelapse_interval" })
+            Put(k, k);
+        if (changed && !SettingsPanel.IsKeyboardFocusWithin && !SettingsPanel.IsMouseOver) BuildSettings();
+
+        if (!_clockChecked)
+        {
+            _clockChecked = true;
+            if (v.TryGetValue("time", out var t) &&
+                DateTime.TryParseExact(t, "yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out var cam) &&
+                Math.Abs((cam - DateTime.Now).TotalSeconds) > 120)
+            {
+                var now = DateTime.Now.ToString("yyyy-MM-dd_HH:mm:ss", CultureInfo.InvariantCulture);
+                Exec($"set_time={now}", "Heure de la caméra corrigée");
+            }
         }
     }
 
@@ -504,6 +542,47 @@ public partial class MainWindow : Window
     string LaserKey => NonEmpty(_prefs.Get("laser_key")) ?? Detect("laser", "light", "pointer") ?? "laser";
     string SpeakerKey => NonEmpty(_prefs.Get("speaker_key")) ?? Detect("speaker", "volume", "vol") ?? "speaker_volume";
     static string? NonEmpty(string s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+
+    void UpdateLaserUi() =>
+        LaserCheck.Visibility = string.IsNullOrWhiteSpace(_prefs.Get("laser_key")) ? Visibility.Collapsed : Visibility.Visible;
+
+    bool _probing;
+
+    async void ProbeLaser_Click(object sender, RoutedEventArgs e)
+    {
+        if (_probing || _api == null) return;
+        _probing = true;
+        var accepted = new List<string>();
+        for (var i = 0; i < X5.LaserCandidates.Length; i++)
+        {
+            var name = X5.LaserCandidates[i];
+            ProbeState.Text = $"Essai {i + 1}/{X5.LaserCandidates.Length} : {name}=1";
+            var r = await Call($"{name}=1");
+            if (r == null) break;
+            if (r.Ok) accepted.Add(name);
+            await Task.Delay(250);
+        }
+        _probing = false;
+        if (accepted.Count == 0)
+        {
+            ProbeState.Text = "Aucun nom accepté : le laser n'est pas commandable par le Wi-Fi avec ces noms.";
+        }
+        else
+        {
+            _prefs.Set("laser_key", accepted[0]);
+            _laserOn = true;
+            LaserCheck.IsChecked = true;
+            ProbeState.Text = $"Acceptée(s) : {string.Join(", ", accepted)}. Le point rouge s'est-il allumé ?";
+        }
+        UpdateLaserUi();
+    }
+
+    void ForgetLaser_Click(object sender, RoutedEventArgs e)
+    {
+        _prefs.Set("laser_key", "");
+        ProbeState.Text = "Commande du laser oubliée.";
+        UpdateLaserUi();
+    }
 
     void Laser_Click(object sender, RoutedEventArgs e)
     {

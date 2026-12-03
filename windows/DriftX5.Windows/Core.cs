@@ -69,6 +69,16 @@ public record FoundCamera(string Ip, string Model, string Serial, bool RtmpLive,
 /// <summary>Valeurs documentées par Drift pour la X5 / X5 Mini.</summary>
 public static class X5
 {
+    /// <summary>Noms possibles pour la commande du laser (absente de la doc Drift).</summary>
+    public static readonly string[] LaserCandidates =
+    {
+        "laser", "laser_light", "laserlight", "laser_led", "led_laser", "laser_on", "laser_switch",
+        "laser_enable", "laser_status", "laser_mode", "laser_pointer", "set_laser", "light", "light_up",
+        "lightup", "light_on", "light_switch", "light_mode", "red_light", "redlight", "red_led", "led_red",
+        "pointer", "aim", "aim_light", "positioning", "position_light", "locate", "locate_light",
+        "center_light", "cross_light", "flashlight", "flash_light", "torch", "lamp", "fill_light", "led2",
+    };
+
     public static readonly (string Value, string Label)[] Resolutions =
     {
         ("0", "4K"), ("1", "4K UHD"), ("2", "2.7K"), ("3", "1080p"), ("4", "720p"), ("5", "WVGA"),
