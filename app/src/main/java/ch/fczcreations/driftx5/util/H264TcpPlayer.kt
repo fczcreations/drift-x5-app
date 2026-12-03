@@ -1,0 +1,162 @@
+package ch.fczcreations.driftx5.util
+
+import android.media.MediaCodec
+import android.media.MediaFormat
+import android.view.Surface
+import java.io.BufferedInputStream
+import java.net.InetSocketAddress
+import java.net.Socket
+import kotlin.concurrent.thread
+
+/**
+ * Lecteur du flux « H.264 brut » que la caméra sert sur tcp://<ip>:8001
+ * (mode par défaut sur le Wi-Fi de la caméra d'après la doc Drift, vidéo sans son).
+ * Découpe le flux Annex-B en unités NAL et les décode avec le décodeur matériel du téléphone.
+ */
+class H264TcpPlayer(
+    private val host: String,
+    private val port: Int = 8001,
+    private val onState: (String?) -> Unit,
+) {
+    @Volatile
+    private var running = false
+    private var worker: Thread? = null
+    @Volatile
+    private var socket: Socket? = null
+
+    fun start(surface: Surface) {
+        stop()
+        running = true
+        worker = thread(name = "h264-tcp", isDaemon = true) { loop(surface) }
+    }
+
+    fun stop() {
+        running = false
+        runCatching { socket?.close() }
+        worker?.let { runCatching { it.join(1500) } }
+        worker = null
+    }
+
+    private fun loop(surface: Surface) {
+        var codec: MediaCodec? = null
+        try {
+            onState("Connexion à $host:$port…")
+            val s = Socket()
+            socket = s
+            s.connect(InetSocketAddress(host, port), 5000)
+            s.soTimeout = 8000
+            val input = BufferedInputStream(s.getInputStream(), 1 shl 16)
+            onState("Attente d'une image clé…")
+
+            var sps: ByteArray? = null
+            var pps: ByteArray? = null
+            var started = false
+            val info = MediaCodec.BufferInfo()
+            val splitter = AnnexBSplitter()
+            val chunk = ByteArray(1 shl 16)
+
+            while (running) {
+                val n = input.read(chunk)
+                if (n < 0) break
+                splitter.feed(chunk, n) { data, off, len ->
+                    val headerIndex = off + if (data[off + 2].toInt() == 1) 3 else 4
+                    if (headerIndex >= off + len) return@feed
+                    val type = data[headerIndex].toInt() and 0x1F
+                    when {
+                        type == 7 -> sps = data.copyOfRange(off, off + len)
+                        type == 8 -> pps = data.copyOfRange(off, off + len)
+                    }
+                    if (codec == null) {
+                        val s0 = sps
+                        val p0 = pps
+                        if (s0 != null && p0 != null) {
+                            val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, 1920, 1080)
+                            format.setByteBuffer("csd-0", java.nio.ByteBuffer.wrap(s0))
+                            format.setByteBuffer("csd-1", java.nio.ByteBuffer.wrap(p0))
+                            codec = MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_VIDEO_AVC).also {
+                                it.configure(format, surface, null, 0)
+                                it.start()
+                            }
+                        }
+                        return@feed
+                    }
+                    if (!started) {
+                        if (type != 5) return@feed // on attend une image clé (IDR)
+                        started = true
+                        onState(null)
+                    }
+                    val c = codec ?: return@feed
+                    val inIndex = c.dequeueInputBuffer(20_000)
+                    if (inIndex >= 0) {
+                        val buf = c.getInputBuffer(inIndex)
+                        if (buf != null && buf.capacity() >= len) {
+                            buf.clear()
+                            buf.put(data, off, len)
+                            c.queueInputBuffer(inIndex, 0, len, System.nanoTime() / 1000, 0)
+                        } else {
+                            c.queueInputBuffer(inIndex, 0, 0, System.nanoTime() / 1000, 0)
+                        }
+                    }
+                    var outIndex = c.dequeueOutputBuffer(info, 0)
+                    while (outIndex >= 0) {
+                        c.releaseOutputBuffer(outIndex, true)
+                        outIndex = c.dequeueOutputBuffer(info, 0)
+                    }
+                }
+            }
+            if (running) onState("Flux interrompu par la caméra")
+        } catch (e: Exception) {
+            if (running) onState("Flux TCP : ${e.message ?: e.javaClass.simpleName}")
+        } finally {
+            runCatching { codec?.stop() }
+            runCatching { codec?.release() }
+            runCatching { socket?.close() }
+        }
+    }
+}
+
+/** Découpe un flux H.264 Annex-B (00 00 01 / 00 00 00 01) en unités NAL complètes. */
+private class AnnexBSplitter {
+    private var data = ByteArray(1 shl 20)
+    private var len = 0
+
+    fun feed(src: ByteArray, n: Int, onNal: (ByteArray, Int, Int) -> Unit) {
+        if (len + n > data.size) {
+            if (len + n > 16 shl 20) { // protection : flux illisible, on repart de zéro
+                len = 0
+            } else {
+                data = data.copyOf(maxOf(data.size * 2, len + n))
+            }
+        }
+        System.arraycopy(src, 0, data, len, n)
+        len += n
+
+        var current = findStart(0)
+        if (current < 0) {
+            if (len > 4) { // garde les derniers octets au cas où un code de début serait coupé
+                System.arraycopy(data, len - 4, data, 0, 4)
+                len = 4
+            }
+            return
+        }
+        while (true) {
+            val next = findStart(current + 3)
+            if (next < 0) break
+            onNal(data, current, next - current)
+            current = next
+        }
+        System.arraycopy(data, current, data, 0, len - current)
+        len -= current
+    }
+
+    private fun findStart(from: Int): Int {
+        var i = from
+        while (i + 3 <= len) {
+            if (data[i].toInt() == 0 && data[i + 1].toInt() == 0 && data[i + 2].toInt() == 1) {
+                return if (i - 1 >= from && data[i - 1].toInt() == 0) i - 1 else i
+            }
+            i++
+        }
+        return -1
+    }
+}

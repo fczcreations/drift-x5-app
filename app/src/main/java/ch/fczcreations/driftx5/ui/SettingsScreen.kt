@@ -1,0 +1,124 @@
+package ch.fczcreations.driftx5.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import ch.fczcreations.driftx5.AppViewModel
+import ch.fczcreations.driftx5.api.X5
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun SettingsScreen(vm: AppViewModel) {
+    LaunchedEffect(Unit) { vm.readSettings() }
+    val s = vm.settings
+    var confirm by remember { mutableStateOf<Triple<String, String, String>?>(null) }
+
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = vm::readSettings) { Text("Relire la caméra") }
+            OutlinedButton(onClick = vm::syncClock) { Text("Mettre à l'heure") }
+        }
+        Hint("Chaque choix est envoyé immédiatement à la caméra. Une valeur surlignée = dernière valeur connue.")
+
+        Section("Image") {
+            ChoiceRow("Exposition", X5.exposures, s["exposure"]) { vm.setSetting("exposure", it) }
+            ChoiceRow("Filtre", X5.filters, s["filter"]) { vm.setSetting("filter", it) }
+            ChoiceRow("Champ de vision", X5.fovs, s["fov"]) { vm.setSetting("fov", it) }
+        }
+
+        Section("Enregistrement vidéo") {
+            val res = s["video_res"]
+            ChoiceRow("Résolution", X5.resolutions, res) { vm.setSetting("video_res", it) }
+            val rates = X5.videoFrameRates[res] ?: listOf(24, 25, 30, 50, 60, 100, 120, 240)
+            ChoiceRow("Images par seconde", rates.map { "$it" to "$it" }, s["video_framerate"]) {
+                vm.setSetting("video_framerate", it)
+            }
+            BitrateRow("Débit", s["video_bitrate"]) { vm.setSetting("video_bitrate", it) }
+        }
+
+        Section("Aperçu / diffusion en direct", "Doc Drift pour la X5 : 1080p, 6 000 000, 30 i/s recommandés.") {
+            ChoiceRow("Résolution du flux", X5.resolutions, s["stream_res"]) { vm.setSetting("stream_res", it) }
+            ChoiceRow("Images par seconde", listOf("30" to "30", "60" to "60"), s["stream_framerate"]) {
+                vm.setSetting("stream_framerate", it)
+            }
+            BitrateRow("Débit du flux", s["stream_bitrate"]) { vm.setSetting("stream_bitrate", it) }
+        }
+
+        Section("Son") {
+            MicSlider(s["mic_sensitivity"]?.toIntOrNull() ?: 2) { vm.setSetting("mic_sensitivity", it.toString()) }
+        }
+
+        Section("Divers") {
+            SwitchRow("Voyant LED", s["led"] != "0") { vm.setSetting("led", if (it) "1" else "0") }
+            SwitchRow("Date et heure incrustées", s["stamp"] == "1") { vm.setSetting("stamp", if (it) "1" else "0") }
+            SwitchRow("Générer des miniatures", s["thm"] == "1") { vm.setSetting("thm", if (it) "1" else "0") }
+            ChoiceRow("Langue de la caméra", listOf("0" to "Anglais", "1" to "Chinois"), s["language"]) {
+                vm.setSetting("language", it)
+            }
+        }
+
+        Section("Caméra") {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = {
+                    confirm = Triple("Réinitialiser les réglages ?", "La caméra reviendra à ses réglages d'usine.", "reset_setting")
+                }) { Text("Réinitialiser") }
+                OutlinedButton(onClick = {
+                    confirm = Triple("Redémarrer la caméra ?", "La connexion sera coupée le temps du redémarrage.", "reboot")
+                }) { Text("Redémarrer") }
+                Button(
+                    onClick = { confirm = Triple("Éteindre la caméra ?", "Il faudra la rallumer à la main.", "power_off") },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                ) { Text("Éteindre") }
+            }
+        }
+    }
+
+    confirm?.let { (title, text, command) ->
+        ConfirmDialog(title, text, "Confirmer", onConfirm = { vm.exec(command, success = "Commande envoyée") }, onDismiss = { confirm = null })
+    }
+}
+
+@Composable
+private fun BitrateRow(label: String, current: String?, onSelect: (String) -> Unit) {
+    val options = X5.bitratePresets.map { "$it" to String.format(java.util.Locale.US, "%,d", it).replace(',', ' ') }
+    ChoiceRow(label, options, current, onSelect)
+}
+
+@Composable
+private fun MicSlider(initial: Int, onSet: (Int) -> Unit) {
+    var value by remember(initial) { mutableFloatStateOf(initial.toFloat()) }
+    Column {
+        Text("Sensibilité du micro : ${value.toInt()} / 4", style = MaterialTheme.typography.labelLarge)
+        Slider(
+            value = value,
+            onValueChange = { value = it },
+            onValueChangeFinished = { onSet(value.toInt()) },
+            valueRange = 0f..4f,
+            steps = 3,
+        )
+    }
+}
