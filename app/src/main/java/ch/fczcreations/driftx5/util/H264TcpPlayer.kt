@@ -16,6 +16,8 @@ import kotlin.concurrent.thread
 class H264TcpPlayer(
     private val host: String,
     private val port: Int = 8001,
+    /** Appelé dans le fil de lecture avant la connexion (démarrage du viseur sur le port 7878). */
+    private val prepare: (() -> Unit)? = null,
     private val onState: (String?) -> Unit,
 ) {
     @Volatile
@@ -40,6 +42,10 @@ class H264TcpPlayer(
     private fun loop(surface: Surface) {
         var codec: MediaCodec? = null
         try {
+            if (prepare != null) {
+                onState("Démarrage de l'aperçu…")
+                prepare.invoke()
+            }
             onState("Connexion à $host:$port…")
             val s = Socket()
             socket = s

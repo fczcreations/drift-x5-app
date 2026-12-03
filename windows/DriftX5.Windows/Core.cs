@@ -318,3 +318,83 @@ public class Prefs
 
     public IEnumerable<KeyValuePair<string, string>> All => _values;
 }
+
+/// <summary>
+/// Démarrage de l'aperçu comme l'app officielle (puce Ambarella) : session JSON sur le port 7878,
+/// démarrage du viseur, puis image H.264 brute sur le port 8001.
+/// </summary>
+public static class AmbaSession
+{
+    public const int Port = 7878;
+    static readonly Regex TokenRe = new("\"msg_id\"\\s*:\\s*257[^}]*?\"param\"\\s*:\\s*(\\d+)|\"param\"\\s*:\\s*(\\d+)[^}]*?\"msg_id\"\\s*:\\s*257");
+    static readonly Regex RvalRe = new("\"rval\"\\s*:\\s*(-?\\d+)[^}]*?\"msg_id\"\\s*:\\s*(\\d+)|\"msg_id\"\\s*:\\s*(\\d+)[^}]*?\"rval\"\\s*:\\s*(-?\\d+)");
+
+    public static async Task<bool> StartViewfinder(string host, Action<string, string, bool> log)
+    {
+        try
+        {
+            using var client = new TcpClient();
+            using (var cts = new CancellationTokenSource(4000))
+                await client.ConnectAsync(host, Port, cts.Token);
+            var stream = client.GetStream();
+
+            const string open = "{\"msg_id\":257,\"token\":0}";
+            await stream.WriteAsync(Encoding.UTF8.GetBytes(open));
+            var r1 = await ReadFor(stream, 1500, b => TokenRe.IsMatch(b));
+            log($"7878 · {open}", r1, true);
+            var m = TokenRe.Match(r1);
+            var token = m.Success ? (m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value) : "0";
+
+            foreach (var param in new[] { "\"none_force\"", null })
+            {
+                var cmd = param != null
+                    ? $"{{\"msg_id\":259,\"token\":{token},\"param\":{param}}}"
+                    : $"{{\"msg_id\":259,\"token\":{token}}}";
+                await stream.WriteAsync(Encoding.UTF8.GetBytes(cmd));
+                var r = await ReadFor(stream, 1500, b => RvalOf(b, 259) != null);
+                var rval = RvalOf(r, 259);
+                log($"7878 · {cmd}", r.Length == 0 ? "(pas de réponse)" : r, rval is null or 0);
+                if (rval == 0) return true;
+                if (rval == null) return false;
+            }
+            return false;
+        }
+        catch (Exception e)
+        {
+            log("7878 · connexion", $"{e.GetType().Name}: {e.Message}", false);
+            return false;
+        }
+    }
+
+    static int? RvalOf(string body, int msgId)
+    {
+        foreach (Match m in RvalRe.Matches(body))
+        {
+            var (rval, id) = m.Groups[1].Success ? (m.Groups[1].Value, m.Groups[2].Value) : (m.Groups[4].Value, m.Groups[3].Value);
+            if (int.TryParse(id, out var i) && i == msgId && int.TryParse(rval, out var r)) return r;
+        }
+        return null;
+    }
+
+    static async Task<string> ReadFor(NetworkStream stream, int maxMs, Func<string, bool> done)
+    {
+        var sb = new StringBuilder();
+        var buf = new byte[4096];
+        using var cts = new CancellationTokenSource(maxMs);
+        try
+        {
+            while (true)
+            {
+                var n = await stream.ReadAsync(buf, cts.Token);
+                if (n <= 0) break;
+                sb.Append(Encoding.UTF8.GetString(buf, 0, n));
+                if (done(sb.ToString())) break;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // délai écoulé
+        }
+        return sb.ToString();
+    }
+}

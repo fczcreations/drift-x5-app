@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import ch.fczcreations.driftx5.api.AmbaSession
 import ch.fczcreations.driftx5.api.ApiResult
 import ch.fczcreations.driftx5.api.CameraStatus
 import ch.fczcreations.driftx5.api.Discovery
@@ -41,8 +42,9 @@ enum class Tab(val label: String) {
 }
 
 enum class StreamMode(val label: String) {
+    /** Comme l'app officielle : viseur démarré sur le port 7878, image H.264 sur le port 8001. */
+    DIRECT("Direct (comme l'app Drift)"),
     RTSP_TCP("RTSP (TCP)"),
-    RAW_TCP("H.264 brut (secours)"),
 }
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
@@ -68,7 +70,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val lastIp: String? get() = prefs.getString("last_ip", null)
 
     var streamMode by mutableStateOf(
-        runCatching { StreamMode.valueOf(prefs.getString("stream_mode", null) ?: "") }.getOrDefault(StreamMode.RTSP_TCP)
+        runCatching { StreamMode.valueOf(prefs.getString("stream_mode_v2", null) ?: "") }.getOrDefault(StreamMode.DIRECT)
     )
         private set
 
@@ -196,6 +198,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * Démarre le viseur de la caméra (port 7878, protocole Ambarella), comme l'app officielle.
+     * Appelé depuis le fil du lecteur vidéo : bloquant.
+     */
+    fun startViewfinderBlocking(host: String) {
+        AmbaSession.startViewfinder(host) { command, body, ok ->
+            val r = ApiResult(command, if (ok) 200 else -1, body, if (ok) null else "refusé ou sans réponse")
+            viewModelScope.launch {
+                log.add(0, r)
+                if (log.size > 300) log.removeAt(log.lastIndex)
+            }
+        }
+    }
+
     private var clockChecked = false
 
     /** Réglages réels lus dans get_camera_status (plus fiable que les valeurs mémorisées). */
@@ -225,7 +241,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun changeStreamMode(mode: StreamMode) {
         streamMode = mode
-        prefs.edit().putString("stream_mode", mode.name).apply()
+        prefs.edit().putString("stream_mode_v2", mode.name).apply()
     }
 
     // ---- Commandes génériques ---------------------------------------------------------------

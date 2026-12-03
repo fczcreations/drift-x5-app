@@ -101,9 +101,6 @@ fun SettingsScreen(vm: AppViewModel) {
             SwitchRow("Voyant LED", s["led"] != "0") { vm.setSetting("led", if (it) "1" else "0") }
             SwitchRow("Date et heure incrustées", s["stamp"] == "1") { vm.setSetting("stamp", if (it) "1" else "0") }
             SwitchRow("Générer des miniatures", s["thm"] == "1") { vm.setSetting("thm", if (it) "1" else "0") }
-            ChoiceRow("Langue de la caméra", listOf("0" to "Anglais", "1" to "Chinois"), s["language"]) {
-                vm.setSetting("language", it)
-            }
         }
 
         AllCameraSettings(vm)

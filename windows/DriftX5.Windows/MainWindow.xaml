@@ -123,8 +123,8 @@
                                 <TextBlock x:Name="StatusText" TextWrapping="Wrap" Text="En attente de la caméra…" />
 
                                 <TextBlock Style="{StaticResource Label}" Text="Source de l'aperçu" />
-                                <RadioButton x:Name="SrcRtsp" Content="RTSP (TCP)" GroupName="src" IsChecked="True" Click="Source_Click" />
-                                <RadioButton x:Name="SrcRaw" Content="H.264 brut (secours)" GroupName="src" Click="Source_Click" />
+                                <RadioButton x:Name="SrcRaw" Content="Direct (comme l'app Drift)" GroupName="src" IsChecked="True" Click="Source_Click" />
+                                <RadioButton x:Name="SrcRtsp" Content="RTSP (TCP)" GroupName="src" Click="Source_Click" />
                                 <Button Content="Relancer l'aperçu" Click="Reload_Click" HorizontalAlignment="Left" />
 
                                 <TextBlock Style="{StaticResource Label}" Text="Mode" />

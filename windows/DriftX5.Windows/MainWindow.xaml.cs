@@ -86,8 +86,8 @@ public partial class MainWindow : Window
         AudioSdFile.Text = _prefs.Get("audio_sd", "audio_16K.aac");
         RecName.Text = _prefs.Get("rec_name", "T001");
         RecId.Text = _prefs.Get("rec_id", "L0000001");
-        SrcRaw.IsChecked = _prefs.Get("stream_mode") == "raw";
-        SrcRtsp.IsChecked = !(SrcRaw.IsChecked ?? false);
+        SrcRtsp.IsChecked = _prefs.Get("stream_mode_v2", "direct") == "rtsp";
+        SrcRaw.IsChecked = !(SrcRtsp.IsChecked ?? false);
         _downloadDir = _prefs.Get("download_dir",
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "DriftX5"));
 
@@ -407,16 +407,28 @@ public partial class MainWindow : Window
 
     // ================================================================ Live
 
-    void StartLive()
+    int _liveGeneration;
+
+    async void StartLive()
     {
         if (_livePlayer == null || _api == null) return;
+        var gen = ++_liveGeneration;
+        var api = _api;
         _livePlayer.Stop();
         PlayerState.Visibility = Visibility.Visible;
+        var direct = SrcRaw.IsChecked == true;
+        if (direct)
+        {
+            // Comme l'app officielle : démarrer le viseur (port 7878), puis lire le port 8001.
+            PlayerState.Text = "Démarrage de l'aperçu…";
+            await AmbaSession.StartViewfinder(api.Host, (cmd, body, ok) =>
+                OnLogged(new ApiResult(cmd, ok ? 200 : -1, body, ok ? null : "refusé ou sans réponse", 0, DateTime.Now)));
+            if (gen != _liveGeneration || api != _api || _livePlayer == null) return;
+        }
         PlayerState.Text = "Connexion au flux…";
-        var raw = SrcRaw.IsChecked == true;
-        var media = raw
-            ? new VlcMedia(_libVlc, new Uri(_api.RawH264Url), ":demux=h264", ":network-caching=300")
-            : new VlcMedia(_libVlc, new Uri(_api.RtspUrl), ":rtsp-tcp", ":network-caching=300");
+        var media = direct
+            ? new VlcMedia(_libVlc, new Uri(api.RawH264Url), ":demux=h264", ":network-caching=300")
+            : new VlcMedia(_libVlc, new Uri(api.RtspUrl), ":rtsp-tcp", ":network-caching=300");
         _livePlayer.Play(media);
         media.Dispose();
     }
@@ -450,7 +462,7 @@ public partial class MainWindow : Window
 
     void Source_Click(object sender, RoutedEventArgs e)
     {
-        _prefs.Set("stream_mode", SrcRaw.IsChecked == true ? "raw" : "rtsp");
+        _prefs.Set("stream_mode_v2", SrcRaw.IsChecked == true ? "direct" : "rtsp");
         StartLive();
     }
 
@@ -671,7 +683,6 @@ public partial class MainWindow : Window
         Switch(misc, "Voyant LED", "led", defaultOn: true);
         Switch(misc, "Date et heure incrustées", "stamp", defaultOn: false);
         Switch(misc, "Générer des miniatures", "thm", defaultOn: false);
-        Choice(misc, "Langue de la caméra", "language", new[] { ("0", "Anglais"), ("1", "Chinois") });
 
         BuildRawSettings(Group(p, "Tous les réglages de la caméra"));
 

@@ -80,7 +80,7 @@ fun LiveScreen(vm: AppViewModel, api: DriftApi) {
             key(api.host, vm.streamMode, reload, vm.liveEpoch) {
                 when (vm.streamMode) {
                     StreamMode.RTSP_TCP -> RtspPlayer(api.rtspUrl, forceTcp = true) { reload++ }
-                    StreamMode.RAW_TCP -> RawH264Player(api.host)
+                    StreamMode.DIRECT -> RawH264Player(api.host, prepare = { vm.startViewfinderBlocking(api.host) }) { reload++ }
                 }
             }
             if (vm.recording) {
@@ -284,9 +284,22 @@ private fun RtspPlayer(url: String, forceTcp: Boolean, onDead: () -> Unit) {
 }
 
 @Composable
-private fun RawH264Player(host: String) {
+private fun RawH264Player(host: String, prepare: () -> Unit, onDead: () -> Unit) {
     var state by remember { mutableStateOf<String?>("Connexion…") }
-    val player = remember { H264TcpPlayer(host) { s -> state = s } }
+    var dead by remember { mutableStateOf(false) }
+    val player = remember {
+        H264TcpPlayer(host, prepare = prepare) { s ->
+            state = s
+            if (s != null && (s.startsWith("Flux") || s.contains("interrompu"))) dead = true
+        }
+    }
+    // Relance automatique si le flux s'arrête (ex. début ou fin d'enregistrement).
+    LaunchedEffect(dead) {
+        if (dead) {
+            delay(2000)
+            onDead()
+        }
+    }
     DisposableEffect(player) { onDispose { player.stop() } }
     Box(Modifier.fillMaxSize()) {
         AndroidView(
