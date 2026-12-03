@@ -172,7 +172,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun setStreamMode(mode: StreamMode) {
+    fun changeStreamMode(mode: StreamMode) {
         streamMode = mode
         prefs.edit().putString("stream_mode", mode.name).apply()
     }
@@ -214,7 +214,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- Prise de vue ----------------------------------------------------------------------
 
-    fun setPhotoMode(photo: Boolean) {
+    fun changePhotoMode(photo: Boolean) {
         exec(if (photo) "switch_photo_mode" else "switch_video_mode") { if (it.ok) photoMode = photo }
     }
 
@@ -264,7 +264,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun setZoom(level: Int) {
+    fun changeZoom(level: Int) {
         zoom = level
         prefs.edit().putInt("zoom", level).apply()
         exec("dzoom=$level")

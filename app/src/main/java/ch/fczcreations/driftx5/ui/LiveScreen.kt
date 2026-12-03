@@ -108,7 +108,7 @@ fun LiveScreen(vm: AppViewModel, api: DriftApi) {
                 "Source de l'aperçu",
                 StreamMode.entries.map { it.name to it.label },
                 vm.streamMode.name,
-            ) { vm.setStreamMode(StreamMode.valueOf(it)) }
+            ) { vm.changeStreamMode(StreamMode.valueOf(it)) }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Hint("Pas d'image ? Essaie une autre source.")
                 TextButton(onClick = { reload++ }) { Text("Relancer") }
@@ -118,7 +118,7 @@ fun LiveScreen(vm: AppViewModel, api: DriftApi) {
                 "Mode",
                 listOf("video" to "Vidéo", "photo" to "Photo"),
                 if (vm.photoMode) "photo" else "video",
-            ) { vm.setPhotoMode(it == "photo") }
+            ) { vm.changePhotoMode(it == "photo") }
 
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Button(
@@ -173,7 +173,7 @@ private fun ZoomControl(vm: AppViewModel) {
         Slider(
             value = value,
             onValueChange = { value = it },
-            onValueChangeFinished = { vm.setZoom(value.toInt()) },
+            onValueChangeFinished = { vm.changeZoom(value.toInt()) },
             valueRange = 0f..10f,
             steps = 9,
         )
