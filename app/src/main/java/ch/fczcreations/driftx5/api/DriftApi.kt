@@ -15,7 +15,14 @@ data class ApiResult(
     val at: Long = System.currentTimeMillis(),
 ) {
     val ok: Boolean get() = error == null && code in 200..299
-    val shortError: String get() = error ?: "HTTP $code"
+    val shortError: String
+        get() = when {
+            error == null -> "HTTP $code"
+            error.contains("unexpected end of stream", ignoreCase = true) ->
+                "la caméra a coupé la connexion sans répondre"
+            error.contains("Timeout", ignoreCase = true) -> "pas de réponse de la caméra"
+            else -> error
+        }
 }
 
 /**

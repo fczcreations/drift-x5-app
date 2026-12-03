@@ -77,7 +77,6 @@ fun LiveScreen(vm: AppViewModel, api: DriftApi) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black)) {
             key(api.host, vm.streamMode, reload) {
                 when (vm.streamMode) {
-                    StreamMode.RTSP -> RtspPlayer(api.rtspUrl, forceTcp = false)
                     StreamMode.RTSP_TCP -> RtspPlayer(api.rtspUrl, forceTcp = true)
                     StreamMode.RAW_TCP -> RawH264Player(api.host)
                 }
@@ -110,7 +109,7 @@ fun LiveScreen(vm: AppViewModel, api: DriftApi) {
                 vm.streamMode.name,
             ) { vm.changeStreamMode(StreamMode.valueOf(it)) }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Hint("Pas d'image ? Essaie une autre source.")
+                Hint("Image figée ou noire ?")
                 TextButton(onClick = { reload++ }) { Text("Relancer") }
             }
 
@@ -133,6 +132,8 @@ fun LiveScreen(vm: AppViewModel, api: DriftApi) {
                     modifier = Modifier.weight(1f).height(56.dp),
                 ) { Text("Photo") }
             }
+
+            SwitchRow("Laser de visée (point rouge)", vm.laserOn) { vm.setLaser(it) }
 
             ZoomControl(vm)
 

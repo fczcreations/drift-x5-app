@@ -54,6 +54,48 @@ class H264TcpPlayer(
             val info = MediaCodec.BufferInfo()
             val splitter = AnnexBSplitter()
             val chunk = ByteArray(1 shl 16)
+            // Une image = plusieurs unités NAL : on les regroupe avant de les donner au décodeur,
+            // sinon certains décodeurs n'affichent qu'une image figée.
+            val frame = java.io.ByteArrayOutputStream(1 shl 18)
+            var frameHasSlice = false
+            var frameIsKey = false
+
+            fun drain(c: MediaCodec) {
+                var outIndex = c.dequeueOutputBuffer(info, 0)
+                while (outIndex != MediaCodec.INFO_TRY_AGAIN_LATER) {
+                    if (outIndex >= 0) c.releaseOutputBuffer(outIndex, true)
+                    outIndex = c.dequeueOutputBuffer(info, 0)
+                }
+            }
+
+            fun flushFrame() {
+                val c = codec
+                if (c == null || frame.size() == 0 || !frameHasSlice) {
+                    frame.reset(); frameHasSlice = false; frameIsKey = false
+                    return
+                }
+                if (!started && frameIsKey) {
+                    started = true
+                    onState(null)
+                }
+                if (started) {
+                    val bytes = frame.toByteArray()
+                    val inIndex = c.dequeueInputBuffer(50_000)
+                    if (inIndex >= 0) {
+                        val buf = c.getInputBuffer(inIndex)
+                        if (buf != null && buf.capacity() >= bytes.size) {
+                            buf.clear()
+                            buf.put(bytes)
+                            val flags = if (frameIsKey) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0
+                            c.queueInputBuffer(inIndex, 0, bytes.size, System.nanoTime() / 1000, flags)
+                        } else {
+                            c.queueInputBuffer(inIndex, 0, 0, System.nanoTime() / 1000, 0)
+                        }
+                    }
+                    drain(c)
+                }
+                frame.reset(); frameHasSlice = false; frameIsKey = false
+            }
 
             while (running) {
                 val n = input.read(chunk)
@@ -62,10 +104,16 @@ class H264TcpPlayer(
                     val headerIndex = off + if (data[off + 2].toInt() == 1) 3 else 4
                     if (headerIndex >= off + len) return@feed
                     val type = data[headerIndex].toInt() and 0x1F
-                    when {
-                        type == 7 -> sps = data.copyOfRange(off, off + len)
-                        type == 8 -> pps = data.copyOfRange(off, off + len)
-                    }
+                    val isSlice = type == 1 || type == 5
+                    // first_mb_in_slice == 0 (bit de poids fort à 1) : début d'une nouvelle image
+                    val firstSlice = isSlice && headerIndex + 1 < off + len &&
+                        (data[headerIndex + 1].toInt() and 0x80) != 0
+                    val startsNewFrame = firstSlice || type == 6 || type == 7 || type == 8 || type == 9
+                    if (startsNewFrame && frameHasSlice) flushFrame()
+
+                    if (type == 7) sps = data.copyOfRange(off, off + len)
+                    if (type == 8) pps = data.copyOfRange(off, off + len)
+
                     if (codec == null) {
                         val s0 = sps
                         val p0 = pps
@@ -78,31 +126,12 @@ class H264TcpPlayer(
                                 it.start()
                             }
                         }
-                        return@feed
                     }
-                    if (!started) {
-                        if (type != 5) return@feed // on attend une image clé (IDR)
-                        started = true
-                        onState(null)
-                    }
-                    val c = codec ?: return@feed
-                    val inIndex = c.dequeueInputBuffer(20_000)
-                    if (inIndex >= 0) {
-                        val buf = c.getInputBuffer(inIndex)
-                        if (buf != null && buf.capacity() >= len) {
-                            buf.clear()
-                            buf.put(data, off, len)
-                            c.queueInputBuffer(inIndex, 0, len, System.nanoTime() / 1000, 0)
-                        } else {
-                            c.queueInputBuffer(inIndex, 0, 0, System.nanoTime() / 1000, 0)
-                        }
-                    }
-                    var outIndex = c.dequeueOutputBuffer(info, 0)
-                    while (outIndex >= 0) {
-                        c.releaseOutputBuffer(outIndex, true)
-                        outIndex = c.dequeueOutputBuffer(info, 0)
-                    }
+                    frame.write(data, off, len)
+                    if (isSlice) frameHasSlice = true
+                    if (type == 5) frameIsKey = true
                 }
+                codec?.let { drain(it) }
             }
             if (running) onState("Flux interrompu par la caméra")
         } catch (e: Exception) {

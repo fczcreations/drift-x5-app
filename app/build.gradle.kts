@@ -5,6 +5,8 @@ plugins {
 }
 
 val ciBuildNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
+// Sur une release GitHub, la version affichée suit le tag (v1.0.1 -> 1.0.1).
+val releaseTag = System.getenv("RELEASE_TAG")?.removePrefix("v")?.takeIf { it.isNotBlank() }
 val releaseKeystore = System.getenv("KEYSTORE_FILE")
 
 android {
@@ -16,7 +18,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = ciBuildNumber
-        versionName = "1.0.$ciBuildNumber"
+        versionName = releaseTag ?: "dev-$ciBuildNumber"
     }
 
     signingConfigs {

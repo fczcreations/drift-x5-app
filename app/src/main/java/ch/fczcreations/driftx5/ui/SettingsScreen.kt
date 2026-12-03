@@ -1,6 +1,12 @@
 package ch.fczcreations.driftx5.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -70,6 +76,12 @@ fun SettingsScreen(vm: AppViewModel) {
 
         Section("Son") {
             MicSlider(s["mic_sensitivity"]?.toIntOrNull() ?: 2) { vm.setSetting("mic_sensitivity", it.toString()) }
+            val speakerKey = vm.speakerKey ?: "speaker_volume"
+            ChoiceRow(
+                "Volume du haut-parleur (bips, annonces)",
+                listOf("0" to "Coupé", "1" to "1", "2" to "2", "3" to "3", "4" to "4", "5" to "5"),
+                s[speakerKey],
+            ) { vm.setSpeakerVolume(it.toInt()) }
         }
 
         Section("Divers") {
@@ -80,6 +92,8 @@ fun SettingsScreen(vm: AppViewModel) {
                 vm.setSetting("language", it)
             }
         }
+
+        AllCameraSettings(vm)
 
         Section("Caméra") {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -110,15 +124,87 @@ private fun BitrateRow(label: String, current: String?, onSelect: (String) -> Un
 
 @Composable
 private fun MicSlider(initial: Int, onSet: (Int) -> Unit) {
+    // La doc annonce 0 à 4, mais la X5 renvoie jusqu'à 5 : on s'adapte.
+    val max = maxOf(5, initial)
     var value by remember(initial) { mutableFloatStateOf(initial.toFloat()) }
     Column {
-        Text("Sensibilité du micro : ${value.toInt()} / 4", style = MaterialTheme.typography.labelLarge)
+        Text("Sensibilité du micro : ${value.toInt()} / $max", style = MaterialTheme.typography.labelLarge)
         Slider(
             value = value,
             onValueChange = { value = it },
             onValueChangeFinished = { onSet(value.toInt()) },
-            valueRange = 0f..4f,
-            steps = 3,
+            valueRange = 0f..max.toFloat(),
+            steps = max - 1,
+        )
+    }
+}
+
+/**
+ * Tous les réglages renvoyés par la caméra, modifiables un par un.
+ * Sert pour ceux que Drift ne documente pas (laser, volume du haut-parleur…).
+ */
+@Composable
+private fun AllCameraSettings(vm: AppViewModel) {
+    var editing by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var laserKey by remember { mutableStateOf(vm.pref("laser_key")) }
+    var speakerKey by remember { mutableStateOf(vm.pref("speaker_key")) }
+
+    Section(
+        "Tous les réglages de la caméra",
+        "Valeurs brutes lues avec get_camera_setting. Touche une ligne pour la modifier.",
+    ) {
+        if (vm.cameraSettings.isEmpty()) {
+            Hint(if (vm.cameraSettingsRaw.isBlank()) "Rien de lu pour l'instant." else vm.cameraSettingsRaw.take(500))
+        }
+        vm.cameraSettings.toSortedMap().forEach { (k, v) ->
+            Row(
+                Modifier.fillMaxWidth().clickable { editing = k to v }.padding(vertical = 6.dp),
+            ) {
+                Text(k, Modifier.weight(1f), fontFamily = FontFamily.Monospace)
+                Text(v, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.primary)
+            }
+        }
+        Text("Noms de commande (si la détection automatique se trompe)", style = MaterialTheme.typography.labelLarge)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = laserKey,
+                onValueChange = {
+                    laserKey = it.trim()
+                    vm.savePref("laser_key", laserKey)
+                },
+                label = { Text("Laser : ${vm.laserKey ?: "laser"}") },
+                singleLine = true,
+                modifier = Modifier.weight(1f),
+            )
+            OutlinedTextField(
+                value = speakerKey,
+                onValueChange = {
+                    speakerKey = it.trim()
+                    vm.savePref("speaker_key", speakerKey)
+                },
+                label = { Text("Haut-parleur : ${vm.speakerKey ?: "speaker_volume"}") },
+                singleLine = true,
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+
+    editing?.let { (key, current) ->
+        var value by remember(key) { mutableStateOf(current) }
+        AlertDialog(
+            onDismissRequest = { editing = null },
+            title = { Text(key) },
+            text = {
+                OutlinedTextField(value = value, onValueChange = { value = it.trim() }, singleLine = true)
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    vm.setSetting(key, value)
+                    vm.cameraSettings[key] = value
+                    editing = null
+                }) { Text("Envoyer") }
+            },
+            dismissButton = { TextButton(onClick = { editing = null }) { Text("Annuler") } },
         )
     }
 }

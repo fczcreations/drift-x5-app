@@ -40,9 +40,8 @@ enum class Tab(val label: String) {
 }
 
 enum class StreamMode(val label: String) {
-    RTSP("RTSP"),
-    RTSP_TCP("RTSP via TCP"),
-    RAW_TCP("H.264 brut :8001"),
+    RTSP_TCP("RTSP (TCP)"),
+    RAW_TCP("H.264 brut (secours)"),
 }
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
@@ -68,7 +67,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val lastIp: String? get() = prefs.getString("last_ip", null)
 
     var streamMode by mutableStateOf(
-        runCatching { StreamMode.valueOf(prefs.getString("stream_mode", null) ?: "") }.getOrDefault(StreamMode.RTSP)
+        runCatching { StreamMode.valueOf(prefs.getString("stream_mode", null) ?: "") }.getOrDefault(StreamMode.RTSP_TCP)
     )
         private set
 
@@ -84,6 +83,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Derniers réglages connus (lus sur la caméra ou envoyés depuis l'app). */
     val settings = mutableStateMapOf<String, String>()
+
+    /** Réglages tels que renvoyés par get_camera_setting (noms bruts de la caméra). */
+    val cameraSettings = mutableStateMapOf<String, String>()
+    var cameraSettingsRaw by mutableStateOf("")
+        private set
+
+    var laserOn by mutableStateOf(false)
+        private set
 
     // ---- Galerie ---------------------------------------------------------------------------
     val media = mutableStateListOf<MediaItem>()
@@ -205,11 +212,39 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun readSettings() {
         exec("get_camera_setting") { r ->
             if (!r.ok) return@exec
+            cameraSettingsRaw = r.body
+            cameraSettings.clear()
             Parsers.keyValues(r.body).forEach { (k, v) ->
+                cameraSettings[k] = v
                 val key = if (k == "mic") "mic_sensitivity" else k
                 settings[key] = v
             }
+            laserKey?.let { k -> cameraSettings[k]?.let { laserOn = it == "1" } }
         }
+    }
+
+    // ---- Laser de visée et volume du haut-parleur ------------------------------------------
+    // Ces deux réglages existent sur la X5 (commandes vocales « Light up » et « Volume up »)
+    // mais Drift ne documente pas leur nom dans l'API HTTP. On prend le nom renvoyé par
+    // get_camera_setting s'il y figure, sinon un nom modifiable dans les réglages.
+
+    private fun detect(vararg hints: String): String? =
+        cameraSettings.keys.firstOrNull { k -> hints.any { k.contains(it, ignoreCase = true) } }
+
+    val laserKey: String?
+        get() = pref("laser_key").ifBlank { null } ?: detect("laser", "light", "pointer")
+
+    val speakerKey: String?
+        get() = pref("speaker_key").ifBlank { null } ?: detect("speaker", "volume", "vol")
+
+    fun setLaser(on: Boolean) {
+        val key = laserKey ?: "laser"
+        exec("$key=${if (on) 1 else 0}") { if (it.ok) laserOn = on }
+    }
+
+    fun setSpeakerVolume(level: Int) {
+        val key = speakerKey ?: "speaker_volume"
+        setSetting(key, level.toString())
     }
 
     // ---- Prise de vue ----------------------------------------------------------------------
