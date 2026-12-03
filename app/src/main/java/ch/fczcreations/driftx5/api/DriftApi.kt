@@ -14,9 +14,21 @@ data class ApiResult(
     val millis: Long = 0,
     val at: Long = System.currentTimeMillis(),
 ) {
-    val ok: Boolean get() = error == null && code in 200..299
+    /**
+     * La caméra répond HTTP 200 même quand elle refuse une commande :
+     * <Status>0</Status><ErrMsg>command not support!</ErrMsg>
+     */
+    val cameraError: String?
+        get() {
+            if (!Regex("<Status>\\s*0\\s*</Status>", RegexOption.IGNORE_CASE).containsMatchIn(body)) return null
+            return Regex("<ErrMsg>([^<]*)</ErrMsg>", RegexOption.IGNORE_CASE).find(body)?.groupValues?.get(1)?.trim()
+                ?.ifEmpty { null } ?: "commande refusée par la caméra"
+        }
+
+    val ok: Boolean get() = error == null && code in 200..299 && cameraError == null
     val shortError: String
         get() = when {
+            error == null && cameraError != null -> "caméra : $cameraError"
             error == null -> "HTTP $code"
             error.contains("unexpected end of stream", ignoreCase = true) ->
                 "la caméra a coupé la connexion sans répondre"

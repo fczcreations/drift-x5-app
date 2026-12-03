@@ -53,6 +53,9 @@ public partial class MainWindow : Window
     bool _polling;
     readonly DispatcherTimer _pollTimer = new() { Interval = TimeSpan.FromSeconds(3) };
     readonly DispatcherTimer _zoomTimer = new() { Interval = TimeSpan.FromMilliseconds(450) };
+    readonly DispatcherTimer _restartTimer = new();
+    DateTime _lastFrameCheck = DateTime.MinValue;
+    long _lastTime = -1;
 
     readonly Dictionary<string, string> _settings = new();
     readonly Dictionary<string, string> _cameraSettings = new();
@@ -105,11 +108,25 @@ public partial class MainWindow : Window
             Exec($"dzoom={level}");
         };
 
+        _restartTimer.Tick += (_, _) =>
+        {
+            _restartTimer.Stop();
+            StartLive();
+        };
+
         LiveView.Loaded += (_, _) =>
         {
             _livePlayer = new VlcPlayer(_libVlc);
-            _livePlayer.EncounteredError += (_, _) => Dispatcher.Invoke(() => PlayerState.Text = "Flux indisponible : essaie l'autre source");
-            _livePlayer.Playing += (_, _) => Dispatcher.Invoke(() => PlayerState.Visibility = Visibility.Collapsed);
+            // La caméra redémarre son flux quand on lance/arrête un enregistrement ou change de mode :
+            // on relance l'aperçu automatiquement dès qu'il s'arrête.
+            _livePlayer.EncounteredError += (_, _) => Dispatcher.BeginInvoke(() =>
+            {
+                PlayerState.Visibility = Visibility.Visible;
+                PlayerState.Text = "Flux interrompu, nouvelle tentative…";
+                RestartPreview(2000);
+            });
+            _livePlayer.EndReached += (_, _) => Dispatcher.BeginInvoke(() => RestartPreview(1500));
+            _livePlayer.Playing += (_, _) => Dispatcher.BeginInvoke(() => PlayerState.Visibility = Visibility.Collapsed);
             LiveView.MediaPlayer = _livePlayer;
             if (_api != null) StartLive();
         };
@@ -229,6 +246,7 @@ public partial class MainWindow : Window
         _polling = true;
         try
         {
+            CheckStall();
             var r = await api.Send("get_camera_status", 3000, false);
             if (api != _api) return;
             _online = r.Ok;
@@ -365,6 +383,33 @@ public partial class MainWindow : Window
         media.Dispose();
     }
 
+    void RestartPreview(int delayMs)
+    {
+        if (_api == null) return;
+        _restartTimer.Stop();
+        _restartTimer.Interval = TimeSpan.FromMilliseconds(Math.Max(50, delayMs));
+        _restartTimer.Start();
+    }
+
+    /// <summary>Appelé à chaque interrogation de la caméra : relance si l'image n'avance plus.</summary>
+    void CheckStall()
+    {
+        var p = _livePlayer;
+        if (p == null || _api == null || !LiveTab.IsSelected) return;
+        var t = p.Time;
+        var now = DateTime.UtcNow;
+        if (p.IsPlaying && t == _lastTime && (now - _lastFrameCheck).TotalSeconds >= 5)
+        {
+            RestartPreview(100);
+            _lastFrameCheck = now;
+        }
+        else if (t != _lastTime)
+        {
+            _lastTime = t;
+            _lastFrameCheck = now;
+        }
+    }
+
     void Source_Click(object sender, RoutedEventArgs e)
     {
         _prefs.Set("stream_mode", SrcRaw.IsChecked == true ? "raw" : "rtsp");
@@ -376,7 +421,11 @@ public partial class MainWindow : Window
     void Mode_Click(object sender, RoutedEventArgs e)
     {
         var photo = ModePhoto.IsChecked == true;
-        Exec(photo ? "switch_photo_mode" : "switch_video_mode", after: r => { if (r.Ok) _photoMode = photo; });
+        Exec(photo ? "switch_photo_mode" : "switch_video_mode", after: r =>
+        {
+            if (r.Ok) _photoMode = photo;
+            RestartPreview(1500);
+        });
     }
 
     async void Record_Click(object sender, RoutedEventArgs e)
@@ -401,6 +450,7 @@ public partial class MainWindow : Window
             if (r.Ok) _recording = true; else Message($"Enregistrement impossible : {r.ShortError}");
         }
         UpdateRecordUi();
+        RestartPreview(1500);
     }
 
     async void Photo_Click(object sender, RoutedEventArgs e)
@@ -414,6 +464,7 @@ public partial class MainWindow : Window
         }
         var r = await Call("take_photo");
         if (r != null) Message(r.Ok ? "Photo prise" : $"Photo impossible : {r.ShortError}");
+        RestartPreview(1500);
     }
 
     void Zoom_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -439,6 +490,7 @@ public partial class MainWindow : Window
         Exec($"record_with_param={name}&sec_id={id}", $"Enregistrement « {name}_{id} » lancé", r =>
         {
             if (r.Ok) { _recording = true; UpdateRecordUi(); }
+            RestartPreview(1500);
         });
     }
 
@@ -474,7 +526,7 @@ public partial class MainWindow : Window
             if (!r.Ok) return;
             _cameraSettingsRaw = r.Body;
             _cameraSettings.Clear();
-            foreach (var (k, v) in Parsers.KeyValues(r.Body))
+            foreach (var (k, v) in Parsers.KeyValues(r.Body).Where(x => x.Key is not ("status" or "errmsg")))
             {
                 _cameraSettings[k] = v;
                 _settings[k == "mic" ? "mic_sensitivity" : k] = v;
@@ -511,6 +563,8 @@ public partial class MainWindow : Window
         Choice(image, "Exposition", "exposure", X5.Exposures);
         Choice(image, "Filtre", "filter", X5.Filters);
         Choice(image, "Champ de vision", "fov", X5.Fovs);
+        Choice(image, "ISO", "iso", X5.Isos);
+        Switch(image, "Stabilisation (EIS)", "eis", defaultOn: false);
 
         var video = Group(p, "Enregistrement vidéo");
         Choice(video, "Résolution", "video_res", X5.Resolutions, rebuild: true);
@@ -518,6 +572,10 @@ public partial class MainWindow : Window
             ? rr : new[] { 24, 25, 30, 50, 60, 100, 120, 240 };
         Choice(video, "Images par seconde", "video_framerate", rates.Select(x => (x.ToString(), x.ToString())).ToArray());
         Choice(video, "Débit", "video_bitrate", X5.Bitrates.Select(b => (b.ToString(), X5.BitrateLabel(b))).ToArray());
+        Switch(video, "Enregistrement en boucle", "cardv", defaultOn: false, rebuild: true);
+        if (S("cardv") == "1") Choice(video, "Durée des segments", "cardv_interval", X5.LoopIntervals);
+        Switch(video, "Timelapse vidéo", "video_timelapse", defaultOn: false, rebuild: true);
+        if (S("video_timelapse") == "1") Choice(video, "Intervalle du timelapse", "video_timelapse_interval", X5.TimelapseIntervals);
 
         var stream = Group(p, "Aperçu / diffusion en direct");
         Hint(stream, "Doc Drift pour la X5 : 1080p, 6 000 000, 30 i/s recommandés.");
@@ -527,7 +585,8 @@ public partial class MainWindow : Window
 
         var sound = Group(p, "Son");
         Choice(sound, "Sensibilité du micro", "mic_sensitivity", X5.Levels0To5);
-        Choice(sound, "Volume du haut-parleur (bips, annonces)", SpeakerKey, X5.Levels0To5);
+        Choice(sound, "Volume du haut-parleur (bips, annonces)", SpeakerKey, X5.SpeakerVolumes);
+        Switch(sound, "Commande vocale (« Drift, … »)", "voice", defaultOn: true);
 
         var misc = Group(p, "Divers");
         Switch(misc, "Voyant LED", "led", defaultOn: true);
@@ -578,10 +637,23 @@ public partial class MainWindow : Window
         parent.Children.Add(wrap);
     }
 
-    void Switch(Panel parent, string label, string key, bool defaultOn)
+    void Switch(Panel parent, string label, string key, bool defaultOn, bool rebuild = false)
     {
         var cb = new CheckBox { Content = label, IsChecked = S(key) is { } v ? v != "0" : defaultOn };
-        cb.Click += (_, _) => SetSetting(key, cb.IsChecked == true ? "1" : "0");
+        cb.Click += (_, _) =>
+        {
+            var value = cb.IsChecked == true ? "1" : "0";
+            Exec($"{key}={value}", after: r =>
+            {
+                if (r.Ok)
+                {
+                    _settings[key] = value;
+                    _prefs.Set("set_" + key, value);
+                    if (rebuild) BuildSettings();
+                }
+                else cb.IsChecked = !(cb.IsChecked == true);
+            });
+        };
         parent.Children.Add(cb);
     }
 

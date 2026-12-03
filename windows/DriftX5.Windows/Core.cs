@@ -13,12 +13,27 @@ namespace DriftX5;
 /// <summary>Résultat brut d'une commande envoyée à la caméra.</summary>
 public record ApiResult(string Command, int Code, string Body, string? Error, long Millis, DateTime At)
 {
-    public bool Ok => Error == null && Code >= 200 && Code < 300;
+    static readonly Regex RefusedRe = new(@"<Status>\s*0\s*</Status>", RegexOptions.IgnoreCase);
+    static readonly Regex ErrMsgRe = new(@"<ErrMsg>([^<]*)</ErrMsg>", RegexOptions.IgnoreCase);
+
+    /// <summary>La caméra répond HTTP 200 même quand elle refuse : &lt;Status&gt;0&lt;/Status&gt;&lt;ErrMsg&gt;…</summary>
+    public string? CameraError
+    {
+        get
+        {
+            if (!RefusedRe.IsMatch(Body)) return null;
+            var m = ErrMsgRe.Match(Body);
+            return m.Success && m.Groups[1].Value.Trim().Length > 0 ? m.Groups[1].Value.Trim() : "commande refusée par la caméra";
+        }
+    }
+
+    public bool Ok => Error == null && Code >= 200 && Code < 300 && CameraError == null;
 
     public string ShortError
     {
         get
         {
+            if (Error == null && CameraError != null) return $"caméra : {CameraError}";
             if (Error == null) return $"HTTP {Code}";
             if (Error.Contains("closed", StringComparison.OrdinalIgnoreCase) ||
                 Error.Contains("prematurely", StringComparison.OrdinalIgnoreCase))
@@ -74,7 +89,13 @@ public static class X5
     public static readonly (string, string)[] Exposures = { ("4", "−2"), ("3", "−1"), ("0", "0"), ("1", "+1"), ("2", "+2") };
     public static readonly (string, string)[] Filters = { ("0", "Normal"), ("1", "Vif"), ("2", "Basse lumière"), ("3", "Aquatique") };
     public static readonly (string, string)[] Fovs = { ("140", "140°"), ("115", "115°"), ("90", "90°") };
-    public static readonly (string, string)[] Levels0To5 = { ("0", "Coupé"), ("1", "1"), ("2", "2"), ("3", "3"), ("4", "4"), ("5", "5") };
+    public static readonly (string, string)[] Levels0To5 = { ("0", "0"), ("1", "1"), ("2", "2"), ("3", "3"), ("4", "4"), ("5", "5") };
+
+    // Réglages non documentés mais renvoyés par la X5 (get_camera_setting)
+    public static readonly (string, string)[] SpeakerVolumes = Enumerable.Range(0, 7).Select(i => (i.ToString(), i.ToString())).ToArray();
+    public static readonly (string, string)[] Isos = { ("0", "Auto"), ("1", "100"), ("2", "200"), ("3", "400"), ("4", "800") };
+    public static readonly (string, string)[] LoopIntervals = { ("60", "1 min"), ("180", "3 min"), ("300", "5 min"), ("600", "10 min") };
+    public static readonly (string, string)[] TimelapseIntervals = { ("1", "1 s"), ("2", "2 s"), ("5", "5 s"), ("10", "10 s"), ("30", "30 s"), ("60", "60 s") };
 
     public static string BitrateLabel(int b) => b.ToString("N0", System.Globalization.CultureInfo.InvariantCulture).Replace(',', ' ');
 }

@@ -92,6 +92,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var laserOn by mutableStateOf(false)
         private set
 
+    /**
+     * Incrémenté pour relancer l'aperçu. La caméra redémarre son flux quand on lance ou
+     * arrête un enregistrement, ou qu'on change de mode : l'aperçu se fige sans relance.
+     */
+    var liveEpoch by mutableStateOf(0)
+        private set
+
+    fun restartPreview(delayMs: Long = 0) {
+        viewModelScope.launch {
+            if (delayMs > 0) delay(delayMs)
+            liveEpoch++
+        }
+    }
+
     // ---- Galerie ---------------------------------------------------------------------------
     val media = mutableStateListOf<MediaItem>()
     val thumbs = mutableStateMapOf<String, MediaItem>() // nom de base -> .THM
@@ -214,7 +228,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             if (!r.ok) return@exec
             cameraSettingsRaw = r.body
             cameraSettings.clear()
-            Parsers.keyValues(r.body).forEach { (k, v) ->
+            Parsers.keyValues(r.body).filterKeys { it != "status" && it != "errmsg" }.forEach { (k, v) ->
                 cameraSettings[k] = v
                 val key = if (k == "mic") "mic_sensitivity" else k
                 settings[key] = v
@@ -250,7 +264,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ---- Prise de vue ----------------------------------------------------------------------
 
     fun changePhotoMode(photo: Boolean) {
-        exec(if (photo) "switch_photo_mode" else "switch_video_mode") { if (it.ok) photoMode = photo }
+        exec(if (photo) "switch_photo_mode" else "switch_video_mode") {
+            if (it.ok) {
+                photoMode = photo
+                restartPreview(1500)
+            }
+        }
     }
 
     fun toggleRecord() {
@@ -258,6 +277,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             if (recording) {
                 val r = call("stop_record") ?: return@launch
                 if (r.ok) recording = false else message = "Arrêt impossible : ${r.shortError}"
+                restartPreview(1500)
             } else {
                 if (photoMode) {
                     call("switch_video_mode")
@@ -266,6 +286,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 val r = call("start_record") ?: return@launch
                 if (r.ok) recording = true else message = "Enregistrement impossible : ${r.shortError}"
+                restartPreview(1500)
             }
         }
     }
@@ -278,6 +299,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 delay(400)
             }
             val r = call("record_with_param=$name&sec_id=$id") ?: return@launch
+            restartPreview(1500)
             if (r.ok) {
                 recording = true
                 message = "Enregistrement « ${name}_$id » lancé"
@@ -296,6 +318,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
             val r = call("take_photo") ?: return@launch
             message = if (r.ok) "Photo prise" else "Photo impossible : ${r.shortError}"
+            restartPreview(1500)
         }
     }
 

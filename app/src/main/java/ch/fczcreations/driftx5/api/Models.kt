@@ -68,4 +68,10 @@ object X5 {
     val exposures = listOf("4" to "−2", "3" to "−1", "0" to "0", "1" to "+1", "2" to "+2")
     val filters = listOf("0" to "Normal", "1" to "Vif", "2" to "Basse lumière", "3" to "Aquatique")
     val fovs = listOf("140" to "140°", "115" to "115°", "90" to "90°")
+
+    /** Réglages non documentés mais renvoyés par la X5 (get_camera_setting). */
+    val speakerVolumes = (0..6).map { "$it" to if (it == 0) "0" else "$it" }
+    val isos = listOf("0" to "Auto", "1" to "100", "2" to "200", "3" to "400", "4" to "800")
+    val loopIntervals = listOf("60" to "1 min", "180" to "3 min", "300" to "5 min", "600" to "10 min")
+    val timelapseIntervals = listOf("1" to "1 s", "2" to "2 s", "5" to "5 s", "10" to "10 s", "30" to "30 s", "60" to "60 s")
 }

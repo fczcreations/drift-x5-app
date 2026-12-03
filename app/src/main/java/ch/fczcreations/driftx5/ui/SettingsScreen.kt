@@ -54,6 +54,8 @@ fun SettingsScreen(vm: AppViewModel) {
             ChoiceRow("Exposition", X5.exposures, s["exposure"]) { vm.setSetting("exposure", it) }
             ChoiceRow("Filtre", X5.filters, s["filter"]) { vm.setSetting("filter", it) }
             ChoiceRow("Champ de vision", X5.fovs, s["fov"]) { vm.setSetting("fov", it) }
+            ChoiceRow("ISO", X5.isos, s["iso"]) { vm.setSetting("iso", it) }
+            SwitchRow("Stabilisation (EIS)", s["eis"] == "1") { vm.setSetting("eis", if (it) "1" else "0") }
         }
 
         Section("Enregistrement vidéo") {
@@ -64,6 +66,16 @@ fun SettingsScreen(vm: AppViewModel) {
                 vm.setSetting("video_framerate", it)
             }
             BitrateRow("Débit", s["video_bitrate"]) { vm.setSetting("video_bitrate", it) }
+            SwitchRow("Enregistrement en boucle", s["cardv"] == "1") { vm.setSetting("cardv", if (it) "1" else "0") }
+            if (s["cardv"] == "1") {
+                ChoiceRow("Durée des segments", X5.loopIntervals, s["cardv_interval"]) { vm.setSetting("cardv_interval", it) }
+            }
+            SwitchRow("Timelapse vidéo", s["video_timelapse"] == "1") { vm.setSetting("video_timelapse", if (it) "1" else "0") }
+            if (s["video_timelapse"] == "1") {
+                ChoiceRow("Intervalle du timelapse", X5.timelapseIntervals, s["video_timelapse_interval"]) {
+                    vm.setSetting("video_timelapse_interval", it)
+                }
+            }
         }
 
         Section("Aperçu / diffusion en direct", "Doc Drift pour la X5 : 1080p, 6 000 000, 30 i/s recommandés.") {
@@ -79,9 +91,10 @@ fun SettingsScreen(vm: AppViewModel) {
             val speakerKey = vm.speakerKey ?: "speaker_volume"
             ChoiceRow(
                 "Volume du haut-parleur (bips, annonces)",
-                listOf("0" to "Coupé", "1" to "1", "2" to "2", "3" to "3", "4" to "4", "5" to "5"),
+                X5.speakerVolumes,
                 s[speakerKey],
             ) { vm.setSpeakerVolume(it.toInt()) }
+            SwitchRow("Commande vocale (« Drift, … »)", s["voice"] != "0") { vm.setSetting("voice", if (it) "1" else "0") }
         }
 
         Section("Divers") {

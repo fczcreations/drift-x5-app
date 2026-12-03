@@ -29,6 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -59,6 +60,7 @@ import ch.fczcreations.driftx5.AppViewModel
 import ch.fczcreations.driftx5.StreamMode
 import ch.fczcreations.driftx5.api.DriftApi
 import ch.fczcreations.driftx5.util.H264TcpPlayer
+import kotlinx.coroutines.delay
 
 @Composable
 fun LiveScreen(vm: AppViewModel, api: DriftApi) {
@@ -75,9 +77,9 @@ fun LiveScreen(vm: AppViewModel, api: DriftApi) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black)) {
-            key(api.host, vm.streamMode, reload) {
+            key(api.host, vm.streamMode, reload, vm.liveEpoch) {
                 when (vm.streamMode) {
-                    StreamMode.RTSP_TCP -> RtspPlayer(api.rtspUrl, forceTcp = true)
+                    StreamMode.RTSP_TCP -> RtspPlayer(api.rtspUrl, forceTcp = true) { reload++ }
                     StreamMode.RAW_TCP -> RawH264Player(api.host)
                 }
             }
@@ -109,7 +111,7 @@ fun LiveScreen(vm: AppViewModel, api: DriftApi) {
                 vm.streamMode.name,
             ) { vm.changeStreamMode(StreamMode.valueOf(it)) }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Hint("Image figée ou noire ?")
+                Hint("L'aperçu se relance tout seul s'il se fige.")
                 TextButton(onClick = { reload++ }) { Text("Relancer") }
             }
 
@@ -212,10 +214,25 @@ private fun formatSeconds(total: Int): String {
 
 @OptIn(UnstableApi::class)
 @Composable
-private fun RtspPlayer(url: String, forceTcp: Boolean) {
+private fun RtspPlayer(url: String, forceTcp: Boolean, onDead: () -> Unit) {
     val context = LocalContext.current
     var error by remember { mutableStateOf<String?>(null) }
     var buffering by remember { mutableStateOf(true) }
+    var ended by remember { mutableStateOf(false) }
+
+    // Relance automatique : erreur, fin de flux, ou chargement bloqué trop longtemps.
+    LaunchedEffect(error, ended) {
+        if (error != null || ended) {
+            delay(2000)
+            onDead()
+        }
+    }
+    LaunchedEffect(buffering) {
+        if (buffering) {
+            delay(8000)
+            onDead()
+        }
+    }
     val exo = remember {
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(300, 2000, 200, 200)
@@ -239,6 +256,7 @@ private fun RtspPlayer(url: String, forceTcp: Boolean) {
 
             override fun onPlaybackStateChanged(state: Int) {
                 buffering = state == Player.STATE_BUFFERING || state == Player.STATE_IDLE
+                ended = state == Player.STATE_ENDED
                 if (state == Player.STATE_READY) error = null
             }
         }
