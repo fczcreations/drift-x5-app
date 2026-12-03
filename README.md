@@ -41,7 +41,7 @@ Si l'aperçu reste noir, change la **source de l'aperçu** dans l'onglet Live (R
 Le dépôt se compile automatiquement à chaque push (GitHub Actions). En local : Android Studio, ou
 `gradle assembleRelease` avec Gradle 8.14 et JDK 17.
 
-Publier une version : crée un tag `v1.0.0` ; la compilation joint l'APK à la release.
+Publier une version : crée une release (onglet Releases, nouveau tag `v1.x.y`) ; la compilation y joint l'APK automatiquement.
 
 Pour que les mises à jour s'installent par-dessus l'ancienne version, l'APK doit toujours être signé avec la même clé :
 renseigne les secrets `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS` et `KEY_PASSWORD` du dépôt.
